@@ -1,5 +1,6 @@
 package com.spendid.app
 
+import com.spendid.app.data.model.Expense
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test

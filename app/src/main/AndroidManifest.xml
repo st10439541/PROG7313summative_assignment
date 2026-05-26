@@ -11,7 +11,7 @@
 
         <!-- Splash Screen (Entry Point) -->
         <activity
-            android:name=".SplashActivity"
+            android:name=".ui.activities.SplashActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -30,19 +30,19 @@
         </provider>
 
         <!-- Auth -->
-        <activity android:name=".LoginActivity" android:exported="false" />
-        <activity android:name=".RegisterActivity" android:exported="false" />
-        <activity android:name=".TutorialActivity" android:exported="false" />
+        <activity android:name=".ui.activities.LoginActivity" android:exported="false" />
+        <activity android:name=".ui.activities.RegisterActivity" android:exported="false" />
+        <activity android:name=".ui.activities.TutorialActivity" android:exported="false" />
 
 
         <!-- Your existing container activities -->
-        <activity android:name=".MainActivity" android:exported="false" />
+        <activity android:name=".ui.activities.MainActivity" android:exported="false" />
 
 
         <!-- Features -->
-        <activity android:name=".AddExpenseActivity" android:exported="false" />
-        <activity android:name=".ProfileActivity" android:exported="false" />
-        <activity android:name=".SetBudgetActivity" android:exported="false"/>
+        <activity android:name=".ui.activities.AddExpenseActivity" android:exported="false" />
+        <activity android:name=".ui.activities.ProfileActivity" android:exported="false" />
+        <activity android:name=".ui.activities.SetBudgetActivity" android:exported="false"/>
 
     </application>
 

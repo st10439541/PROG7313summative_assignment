@@ -1,5 +1,7 @@
 package com.spendid.app
 
+import com.spendid.app.data.model.UserEntity
+import com.spendid.app.data.repository.UserRepository
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test

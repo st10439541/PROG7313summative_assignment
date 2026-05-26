@@ -25,7 +25,7 @@
     android:layout_height="match_parent"
     android:background="@color/cream"
     android:fillViewport="true"
-    tools:context="com.spendid.app.LoginActivity"> <!--fix this for login  -->
+    tools:context="com.spendid.app.ui.activities.LoginActivity"> <!--fix this for login  -->
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"

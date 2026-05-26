@@ -1,5 +1,11 @@
 package com.spendid.app
 
+import com.spendid.app.data.model.Budget
+import com.spendid.app.data.model.Category
+import com.spendid.app.data.model.Expense
+import com.spendid.app.data.model.UserEntity
+import com.spendid.app.ui.fragments.ReportsFragment
+
 object TestDataFactory {
 
     // User test data

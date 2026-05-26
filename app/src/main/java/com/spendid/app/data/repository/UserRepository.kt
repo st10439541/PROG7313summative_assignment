@@ -150,7 +150,7 @@ class UserRepository(private val dbHelper: DatabaseHelper) {
         budgetAlerts: Boolean,
         dailyReminder: Boolean,
         badgeNotifications: Boolean,
-        darkMode: Boolean
+
     ) {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
@@ -159,7 +159,6 @@ class UserRepository(private val dbHelper: DatabaseHelper) {
             put(DatabaseHelper.Companion.COL_BUDGET_ALERTS, if (budgetAlerts) 1 else 0)
             put(DatabaseHelper.Companion.COL_DAILY_REMINDER, if (dailyReminder) 1 else 0)
             put(DatabaseHelper.Companion.COL_BADGE_NOTIFICATIONS, if (badgeNotifications) 1 else 0)
-            put(DatabaseHelper.Companion.COL_DARK_MODE, if (darkMode) 1 else 0)
             put(DatabaseHelper.Companion.COL_TUTORIAL_COMPLETED, 1)
         }
 
@@ -179,7 +178,6 @@ class UserRepository(private val dbHelper: DatabaseHelper) {
         budgetAlerts: Boolean,
         dailyReminder: Boolean,
         badgeNotifications: Boolean,
-        darkMode: Boolean
     ) {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
@@ -189,7 +187,6 @@ class UserRepository(private val dbHelper: DatabaseHelper) {
             put(DatabaseHelper.Companion.COL_BUDGET_ALERTS, if (budgetAlerts) 1 else 0)
             put(DatabaseHelper.Companion.COL_DAILY_REMINDER, if (dailyReminder) 1 else 0)
             put(DatabaseHelper.Companion.COL_BADGE_NOTIFICATIONS, if (badgeNotifications) 1 else 0)
-            put(DatabaseHelper.Companion.COL_DARK_MODE, if (darkMode) 1 else 0)
         }
 
         db.update(

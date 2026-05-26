@@ -120,7 +120,7 @@ class TutorialActivity : AppCompatActivity() {
             val budgetAlerts = step4Fragment?.getBudgetAlerts() ?: true
             val dailyReminder = step4Fragment?.getDailyReminder() ?: true
             val badgeNotifications = step4Fragment?.getBadgeNotifications() ?: false
-            val darkMode = step4Fragment?.getDarkMode() ?: false
+
 
             // Update user in database
             val user = userRepository.getUserById(userId)
@@ -132,8 +132,7 @@ class TutorialActivity : AppCompatActivity() {
                     spendingHabit = spendingHabit,
                     budgetAlerts = budgetAlerts,
                     dailyReminder = dailyReminder,
-                    badgeNotifications = badgeNotifications,
-                    darkMode = darkMode
+                    badgeNotifications = badgeNotifications
                 )
 
                 // Save the monthly salary to budget table

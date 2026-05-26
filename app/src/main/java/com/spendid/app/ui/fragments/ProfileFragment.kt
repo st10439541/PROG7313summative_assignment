@@ -1,3 +1,4 @@
+// com/spendid/app/ui/fragments/ProfileFragment.kt
 package com.spendid.app.ui.fragments
 
 import android.app.AlertDialog
@@ -13,13 +14,23 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.switchmaterial.SwitchMaterial
+import com.spendid.app.R
+import com.spendid.app.data.database.DatabaseHelper
 import com.spendid.app.data.model.Budget
 import com.spendid.app.data.repository.BudgetRepository
-import com.spendid.app.data.database.DatabaseHelper
-import com.spendid.app.R
+import com.spendid.app.data.repository.UserRepository
 import com.spendid.app.ui.activities.LoginActivity
+import com.spendid.app.ui.adapters.AchievementsAdapter
+import com.spendid.app.util.GamificationManager
+import com.spendid.app.util.NotificationScheduler
+import com.spendid.app.util.UserPreferencesManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Currency
@@ -29,8 +40,19 @@ class ProfileFragment private constructor() : Fragment() {
 
     private var username: String = ""
     private lateinit var tvSalary: TextView
+    private lateinit var tvTotalPoints: TextView
+    private lateinit var tvPointsTier: TextView
+    private lateinit var tvSavingsPoints: TextView
+    private lateinit var tvStreakPoints: TextView
+    private lateinit var tvGoalPoints: TextView
+    private lateinit var tvReductionPoints: TextView
+    private lateinit var rvAchievements: RecyclerView
+    private lateinit var switchMasterNotifications: SwitchMaterial
     private lateinit var budgetRepository: BudgetRepository
-    private var currentBudget: Budget? = null  // ← FIXED: removed lateinit, made nullable
+    private lateinit var gamificationManager: GamificationManager
+    private lateinit var userPreferencesManager: UserPreferencesManager
+    private lateinit var userRepository: UserRepository
+    private var currentBudget: Budget? = null
 
     companion object {
         fun newInstance(username: String): ProfileFragment {
@@ -45,7 +67,11 @@ class ProfileFragment private constructor() : Fragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         username = arguments?.getString("USERNAME") ?: "User"
-        budgetRepository = BudgetRepository(DatabaseHelper(requireContext()))
+        val dbHelper = DatabaseHelper(requireContext())
+        budgetRepository = BudgetRepository(dbHelper)
+        gamificationManager = GamificationManager(requireContext())
+        userPreferencesManager = UserPreferencesManager(requireContext())
+        userRepository = UserRepository(dbHelper)
     }
 
     override fun onCreateView(
@@ -59,54 +85,163 @@ class ProfileFragment private constructor() : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        // Set username in profile header
+        initializeViews(view)
+        setupRecyclerView()
+        loadProfileData()
+        setupClickListeners(view)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        loadProfileData()
+    }
+
+    private fun initializeViews(view: View) {
         val profileName = view.findViewById<TextView>(R.id.profileName)
         profileName?.text = username
 
-        // Generate a default email based on username
         val profileEmail = view.findViewById<TextView>(R.id.profileEmail)
         val email = "${username.lowercase().replace(" ", "")}@email.com"
         profileEmail?.text = email
 
-        // Get salary TextView
         tvSalary = view.findViewById(R.id.tvSalary)
+        tvTotalPoints = view.findViewById(R.id.tvTotalPoints)
+        tvPointsTier = view.findViewById(R.id.tvPointsTier)
+        tvSavingsPoints = view.findViewById(R.id.tvSavingsPoints)
+        tvStreakPoints = view.findViewById(R.id.tvStreakPoints)
+        tvGoalPoints = view.findViewById(R.id.tvGoalPoints)
+        tvReductionPoints = view.findViewById(R.id.tvReductionPoints)
+        rvAchievements = view.findViewById(R.id.rvAchievements)
+        switchMasterNotifications = view.findViewById(R.id.switchMasterNotifications)
+    }
 
-        // Load and display current budget/salary
-        loadSalary()
+    private fun setupRecyclerView() {
+        rvAchievements.layoutManager = LinearLayoutManager(context)
+    }
 
-        // Set click listener for salary row
+    private fun loadProfileData() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                currentBudget = budgetRepository.getCurrentBudget()
+
+                val notificationsEnabled = userPreferencesManager.areBudgetAlertsEnabled() ||
+                        userPreferencesManager.isDailyReminderEnabled() ||
+                        userPreferencesManager.areBadgeNotificationsEnabled()
+
+                val pointsBreakdown = gamificationManager.calculatePoints()
+
+                withContext(Dispatchers.Main) {
+                    val salaryAmount = currentBudget?.amount ?: 0.0
+                    val formatter = NumberFormat.getCurrencyInstance(Locale("en", "ZA"))
+                    formatter.currency = Currency.getInstance("ZAR")
+                    tvSalary.text = formatter.format(salaryAmount)
+
+                    tvTotalPoints.text = "⭐ ${pointsBreakdown.totalPoints}"
+                    tvPointsTier.text = pointsBreakdown.tier
+                    tvSavingsPoints.text = pointsBreakdown.savingsPoints.toString()
+                    tvStreakPoints.text = pointsBreakdown.streakPoints.toString()
+                    tvGoalPoints.text = pointsBreakdown.goalPoints.toString()
+                    tvReductionPoints.text = pointsBreakdown.spendingReductionPoints.toString()
+
+                    val adapter = AchievementsAdapter(pointsBreakdown.achievements)
+                    rvAchievements.adapter = adapter
+
+                    switchMasterNotifications.isChecked = notificationsEnabled
+                }
+            }
+        }
+    }
+
+    private fun setupClickListeners(view: View) {
         val salaryRow = view.findViewById<LinearLayout>(R.id.salaryRow)
         salaryRow?.setOnClickListener {
             showEditSalaryDialog()
         }
 
-        // Handle Edit Profile click
         val btnEditProfile = view.findViewById<LinearLayout>(R.id.btnEditProfile)
         btnEditProfile?.setOnClickListener {
             showEditProfileDialog()
         }
 
-        // Handle Theme click
-        val btnTheme = view.findViewById<LinearLayout>(R.id.btnTheme)
-        btnTheme?.setOnClickListener {
-            showThemeDialog()
+        switchMasterNotifications.setOnCheckedChangeListener { _, isChecked ->
+            toggleAllNotifications(isChecked)
         }
 
-        // Handle Logout button click
+        val btnAchievements = view.findViewById<LinearLayout>(R.id.btnAchievements)
+        btnAchievements?.setOnClickListener {
+            showAchievementsDetailDialog()
+        }
+
         val btnLogout = view.findViewById<MaterialButton>(R.id.btnLogout)
         btnLogout?.setOnClickListener {
             performLogout()
         }
     }
 
-    private fun loadSalary() {
-        lifecycleScope.launch {
-            currentBudget = budgetRepository.getCurrentBudget()
-            val salaryAmount = currentBudget?.amount ?: 0.0
+    // In ProfileFragment.kt, replace the toggleAllNotifications method with this:
+    private fun toggleAllNotifications(enabled: Boolean) {
+        val userId = userPreferencesManager.getCurrentUserId()
+        if (userId != -1) {
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    // Use updateTutorialOptions WITHOUT darkMode parameter
+                    userRepository.updateTutorialOptions(
+                        userId = userId,
+                        financialGoal = userPreferencesManager.getFinancialGoal(),
+                        spendingHabit = userPreferencesManager.getSpendingHabit(),
+                        budgetAlerts = enabled,
+                        dailyReminder = enabled,
+                        badgeNotifications = enabled
+                    )
 
-            val formatter = NumberFormat.getCurrencyInstance(Locale("en", "ZA"))
-            formatter.currency = Currency.getInstance("ZAR")
-            tvSalary.text = formatter.format(salaryAmount)
+                    if (enabled) {
+                        NotificationScheduler.scheduleDailyReminder(requireContext())
+                    } else {
+                        NotificationScheduler.cancelDailyReminder(requireContext())
+                    }
+                }
+
+                withContext(Dispatchers.Main) {
+                    val message = if (enabled) {
+                        "All notifications enabled"
+                    } else {
+                        "All notifications disabled"
+                    }
+                    Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+
+                    loadProfileData()
+                }
+            }
+        }
+    }
+
+    private fun showAchievementsDetailDialog() {
+        lifecycleScope.launch {
+            val pointsBreakdown = withContext(Dispatchers.IO) {
+                gamificationManager.calculatePoints()
+            }
+
+            val achievements = pointsBreakdown.achievements
+            val unlockedCount = achievements.count { it.unlocked }
+            val totalCount = achievements.size
+
+            val message = buildString {
+                append("Achievements: $unlockedCount/$totalCount unlocked\n")
+                append("Total Points: ${pointsBreakdown.totalPoints} ⭐\n")
+                append("Tier: ${pointsBreakdown.tier}\n\n")
+                achievements.forEach { achievement ->
+                    val status = if (achievement.unlocked) "✅" else "🔒"
+                    append("$status ${achievement.icon} ${achievement.title}\n")
+                    append("   ${achievement.description}\n")
+                    append("   Progress: ${(achievement.progress * 100).toInt()}% • +${achievement.points} pts\n\n")
+                }
+            }
+
+            AlertDialog.Builder(requireContext())
+                .setTitle("Your Achievements")
+                .setMessage(message)
+                .setPositiveButton("OK", null)
+                .show()
         }
     }
 
@@ -114,7 +249,6 @@ class ProfileFragment private constructor() : Fragment() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_edit_salary, null)
         val etSalary = dialogView.findViewById<EditText>(R.id.etSalary)
 
-        // Pre-fill with current salary
         val currentAmount = currentBudget?.amount ?: 0.0
         etSalary.setText(currentAmount.toInt().toString())
 
@@ -142,17 +276,15 @@ class ProfileFragment private constructor() : Fragment() {
             val month = calendar.get(Calendar.MONTH)
             val year = calendar.get(Calendar.YEAR)
 
-            // Keep existing min/max goals if they exist
             val minGoal = currentBudget?.minGoal
             val maxGoal = currentBudget?.maxGoal
 
-            val result = budgetRepository.saveBudget(newSalary, month, year, minGoal, maxGoal)
+            val result = withContext(Dispatchers.IO) {
+                budgetRepository.saveBudget(newSalary, month, year, minGoal, maxGoal)
+            }
 
             if (result != -1L) {
-                currentBudget = budgetRepository.getCurrentBudget()
-                val formatter = NumberFormat.getCurrencyInstance(Locale("en", "ZA"))
-                formatter.currency = Currency.getInstance("ZAR")
-                tvSalary.text = formatter.format(newSalary)
+                loadProfileData()
                 Toast.makeText(requireContext(), "Salary updated successfully", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(requireContext(), "Failed to update salary", Toast.LENGTH_SHORT).show()
@@ -165,7 +297,6 @@ class ProfileFragment private constructor() : Fragment() {
         val etName = dialogView.findViewById<EditText>(R.id.etName)
         val etEmail = dialogView.findViewById<EditText>(R.id.etEmail)
 
-        // Pre-fill with current values
         etName.setText(username)
         val profileEmail = view?.findViewById<TextView>(R.id.profileEmail)?.text.toString()
         etEmail.setText(profileEmail)
@@ -178,12 +309,10 @@ class ProfileFragment private constructor() : Fragment() {
                 val newEmail = etEmail.text.toString().trim()
 
                 if (newName.isNotEmpty()) {
-                    // Update username in UI
                     val profileName = view?.findViewById<TextView>(R.id.profileName)
                     profileName?.text = newName
                     username = newName
 
-                    // Update email
                     val profileEmailView = view?.findViewById<TextView>(R.id.profileEmail)
                     profileEmailView?.text = newEmail
 
@@ -196,30 +325,12 @@ class ProfileFragment private constructor() : Fragment() {
             .show()
     }
 
-    private fun showThemeDialog() {
-        val themes = arrayOf("Forest Green (Default)", "Terracotta", "Sage", "Bark")
-        AlertDialog.Builder(requireContext())
-            .setTitle("Select Theme")
-            .setItems(themes) { _, which ->
-                when (which) {
-                    0 -> applyTheme(R.color.forest)
-                    1 -> applyTheme(R.color.terracotta)
-                    2 -> applyTheme(R.color.sage)
-                    3 -> applyTheme(R.color.bark)
-                }
-            }
-            .show()
-    }
-
-    private fun applyTheme(colorResId: Int) {
-        // Store theme preference
-        val prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putInt("theme_color", colorResId).apply()
-
-        Toast.makeText(requireContext(), "Theme will apply on next restart", Toast.LENGTH_SHORT).show()
-    }
-
     private fun performLogout() {
+        val prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("is_logged_in", false).apply()
+
+        NotificationScheduler.cancelDailyReminder(requireContext())
+
         val intent = Intent(activity, LoginActivity::class.java)
         intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         startActivity(intent)

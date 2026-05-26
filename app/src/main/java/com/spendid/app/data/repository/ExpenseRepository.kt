@@ -80,4 +80,60 @@ class ExpenseRepository(private val dbHelper: DatabaseHelper) {
             arrayOf(id.toString())
         )
     }
+    // Add these methods to your existing ExpenseRepository class
+
+    fun getTotalExpensesForMonth(month: Int, year: Int): Double {
+        val db = dbHelper.readableDatabase
+
+        val startDate = String.format("%04d-%02d-01", year, month + 1)
+        val endDate = String.format("%04d-%02d-31", year, month + 1)
+
+        val cursor = db.rawQuery(
+            "SELECT SUM(${DatabaseHelper.Companion.COL_AMOUNT}) as total FROM ${DatabaseHelper.Companion.TABLE_EXPENSES} WHERE ${DatabaseHelper.Companion.COL_DATE} BETWEEN ? AND ?",
+            arrayOf(startDate, endDate)
+        )
+
+        val total = if (cursor.moveToFirst()) {
+            cursor.getDouble(0)
+        } else {
+            0.0
+        }
+        cursor.close()
+        return total
+    }
+
+    fun getDaysUnderBudget(): Int {
+        val db = dbHelper.readableDatabase
+        val calendar = java.util.Calendar.getInstance()
+        val currentMonth = calendar.get(java.util.Calendar.MONTH)
+        val currentYear = calendar.get(java.util.Calendar.YEAR)
+
+        val budgetRepo = BudgetRepository(dbHelper)
+        val budget = budgetRepo.getBudget(currentMonth, currentYear) ?: return 0
+
+        val daysInMonth = calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+        val dailyBudget = if (daysInMonth > 0) budget.amount / daysInMonth else budget.amount
+
+        val startDate = String.format("%04d-%02d-01", currentYear, currentMonth + 1)
+        val endDate = String.format("%04d-%02d-%02d", currentYear, currentMonth + 1,
+            calendar.get(java.util.Calendar.DAY_OF_MONTH))
+
+        val cursor = db.rawQuery(
+            """
+        SELECT ${DatabaseHelper.Companion.COL_DATE}, SUM(${DatabaseHelper.Companion.COL_AMOUNT}) as daily_total
+        FROM ${DatabaseHelper.Companion.TABLE_EXPENSES}
+        WHERE ${DatabaseHelper.Companion.COL_DATE} BETWEEN ? AND ?
+        GROUP BY ${DatabaseHelper.Companion.COL_DATE}
+        HAVING daily_total <= ?
+        """.trimIndent(),
+            arrayOf(startDate, endDate, dailyBudget.toString())
+        )
+
+        var daysUnder = 0
+        while (cursor.moveToNext()) {
+            daysUnder++
+        }
+        cursor.close()
+        return daysUnder
+    }
 }

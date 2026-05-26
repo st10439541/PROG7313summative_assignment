@@ -18,6 +18,7 @@ import com.spendid.app.ui.fragments.tutorial.Step3Fragment
 import com.spendid.app.ui.fragments.tutorial.Step4Fragment
 import com.spendid.app.ui.adapters.TutorialPagerAdapter
 import com.spendid.app.data.repository.UserRepository
+import com.spendid.app.util.UserPreferencesManager
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -37,6 +38,12 @@ class TutorialActivity : AppCompatActivity() {
     private var userId: Int = -1
     private var username: String = ""
 
+    // Add this to save preferences after tutorial
+    private fun saveUserPreferences() {
+        val userPrefs = UserPreferencesManager(this)
+        // Get values from your tutorial fragments and save them
+        // This should be called when tutorial is completed
+    }
     private val userRepository by lazy { UserRepository(DatabaseHelper(this)) }
     private val budgetRepository by lazy { BudgetRepository(DatabaseHelper(this)) }
 
@@ -150,5 +157,7 @@ class TutorialActivity : AppCompatActivity() {
             })
             finish()
         }
+
+
     }
 }

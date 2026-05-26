@@ -3,6 +3,7 @@ package com.spendid.app.ui.activities
 import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -31,6 +32,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import com.spendid.app.util.NotificationReceiver
 
 class AddExpenseActivity : AppCompatActivity() {
 
@@ -293,5 +295,12 @@ class AddExpenseActivity : AppCompatActivity() {
 
     private fun setupBackButton() {
         btnBack.setOnClickListener { finish() }
+    }
+
+    private fun triggerBudgetCheck() {
+        val intent = Intent(this, NotificationReceiver::class.java).apply {
+            action = "BUDGET_CHECK"
+        }
+        sendBroadcast(intent)
     }
 }

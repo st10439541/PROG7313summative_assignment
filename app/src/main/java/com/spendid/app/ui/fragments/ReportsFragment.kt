@@ -24,12 +24,13 @@ import com.spendid.app.data.repository.CategoryRepository
 import com.spendid.app.data.database.DatabaseHelper
 import com.spendid.app.data.repository.ExpenseRepository
 import com.spendid.app.R
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.ArrayList
 import java.util.Calendar
 import java.util.Locale
-import kotlin.collections.iterator
 
 class ReportsFragment : Fragment() {
 
@@ -39,9 +40,9 @@ class ReportsFragment : Fragment() {
     private lateinit var btnWeekly: MaterialButton
     private lateinit var btnYearly: MaterialButton
 
-    private val expenseRepository by lazy { ExpenseRepository(DatabaseHelper(requireContext())) }
-    private val budgetRepository by lazy { BudgetRepository(DatabaseHelper(requireContext())) }
-    private val categoryRepository by lazy { CategoryRepository(DatabaseHelper(requireContext())) }
+    private val expenseRepository by lazy { ExpenseRepository(DatabaseHelper.getInstance(requireContext())) }
+    private val budgetRepository by lazy { BudgetRepository(DatabaseHelper.getInstance(requireContext())) }
+    private val categoryRepository by lazy { CategoryRepository(DatabaseHelper.getInstance(requireContext())) }
 
     private var currentStartDate: String = ""
     private var currentEndDate: String = ""
@@ -136,13 +137,16 @@ class ReportsFragment : Fragment() {
 
     private fun loadReportData() {
         lifecycleScope.launch {
-            val spendingByCategory = getSpendingByCategory(currentStartDate, currentEndDate)
+            val spendingByCategory = withContext(Dispatchers.IO) {
+                getSpendingByCategory(currentStartDate, currentEndDate)
+            }
+            if (!isAdded) return@launch
             updateCategoryBreakdown(spendingByCategory)
             loadIncomeVsExpenses()
         }
     }
 
-    private suspend fun getSpendingByCategory(startDate: String, endDate: String): List<CategorySpending> {
+    private fun getSpendingByCategory(startDate: String, endDate: String): List<CategorySpending> {
         val expenses = expenseRepository.getAllExpenses()
         val filteredExpenses = expenses.filter { expense ->
             expense.date >= startDate && expense.date <= endDate
@@ -151,7 +155,8 @@ class ReportsFragment : Fragment() {
         val totalByCategory = mutableMapOf<Int, Double>()
 
         for (expense in filteredExpenses) {
-            totalByCategory[expense.categoryId] = totalByCategory.getOrDefault(expense.categoryId, 0.0) + expense.amount
+            totalByCategory[expense.categoryId] =
+                totalByCategory.getOrDefault(expense.categoryId, 0.0) + expense.amount
         }
 
         val grandTotal = totalByCategory.values.sum()
@@ -175,17 +180,23 @@ class ReportsFragment : Fragment() {
 
     private fun loadIncomeVsExpenses() {
         lifecycleScope.launch {
-            val expenses = expenseRepository.getAllExpenses()
-            val filteredExpenses = expenses.filter { expense ->
-                expense.date >= currentStartDate && expense.date <= currentEndDate
+            data class IncomeExpenseSnapshot(val income: Double, val expenses: Double)
+
+            val snapshot = withContext(Dispatchers.IO) {
+                val expenses = expenseRepository.getAllExpenses()
+                val filteredExpenses = expenses.filter { expense ->
+                    expense.date >= currentStartDate && expense.date <= currentEndDate
+                }
+                val totalExpenses = filteredExpenses.sumOf { it.amount }
+                val currentBudget = budgetRepository.getCurrentBudget()
+                val totalIncome = currentBudget?.amount ?: 0.0
+                IncomeExpenseSnapshot(totalIncome, totalExpenses)
             }
 
-            val totalExpenses = filteredExpenses.sumOf { it.amount }
-            val currentBudget = budgetRepository.getCurrentBudget()
-            val totalIncome = currentBudget?.amount ?: 0.0
+            if (!isAdded || view == null) return@launch
 
-            setupBarChart(totalIncome, totalExpenses)
-            addIncomeExpenseSummary(totalIncome, totalExpenses)
+            setupBarChart(snapshot.income, snapshot.expenses)
+            addIncomeExpenseSummary(snapshot.income, snapshot.expenses)
         }
     }
 

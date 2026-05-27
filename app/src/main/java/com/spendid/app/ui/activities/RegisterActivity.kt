@@ -34,7 +34,7 @@ class RegisterActivity : AppCompatActivity() {
     private lateinit var strengthBar4: View
     private lateinit var strengthLabel: TextView
 
-    private val repository by lazy { UserRepository(DatabaseHelper(this)) }
+    private val repository by lazy { UserRepository(DatabaseHelper.getInstance(this)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,10 +116,7 @@ class RegisterActivity : AppCompatActivity() {
                     if (exists > 0) return@withContext false
 
                     val result = repository.insertUser(username, password)
-
-                    // IMPORTANT DEBUG
                     println("INSERT RESULT = $result")
-
                     result != -1L
                 } catch (e: Exception) {
                     e.printStackTrace()
@@ -128,15 +125,11 @@ class RegisterActivity : AppCompatActivity() {
             }
 
             if (success) {
-
                 println("REGISTER SUCCESS: $username")
-
                 val intent = Intent(this@RegisterActivity, LoginActivity::class.java)
                 startActivity(intent)
-
-                finish() // THIS IS ENOUGH
                 finish()
-            }else {
+            } else {
                 usernameLayout.error = "Registration failed (check logs)"
             }
         }
@@ -164,24 +157,20 @@ class RegisterActivity : AppCompatActivity() {
             strengthBar4
         )
 
-        // reset all
         bars.forEach { it.setBackgroundColor(gray) }
 
         when (score) {
-
             1 -> {
                 bars[0].setBackgroundColor(red)
                 strengthLabel.text = "Weak"
                 strengthLabel.setTextColor(red)
             }
-
             2 -> {
                 bars[0].setBackgroundColor(red)
                 bars[1].setBackgroundColor(orange)
                 strengthLabel.text = "Fair"
                 strengthLabel.setTextColor(orange)
             }
-
             3 -> {
                 bars[0].setBackgroundColor(red)
                 bars[1].setBackgroundColor(orange)
@@ -189,7 +178,6 @@ class RegisterActivity : AppCompatActivity() {
                 strengthLabel.text = "Good"
                 strengthLabel.setTextColor(green)
             }
-
             4 -> {
                 bars[0].setBackgroundColor(red)
                 bars[1].setBackgroundColor(orange)
@@ -200,15 +188,14 @@ class RegisterActivity : AppCompatActivity() {
             }
         }
     }
+
     private fun calculateStrength(password: String): Int {
         var score = 0
-
-        if (password.length >= 1) score++        // weak baseline (ABSOLUTELY DO NOT SKIP THIS)
+        if (password.length >= 1) score++
         if (password.length >= 6) score++
         if (password.length >= 10) score++
         if (password.any { it.isDigit() }) score++
         if (password.any { !it.isLetterOrDigit() }) score++
-
         return score.coerceAtMost(4)
     }
 }

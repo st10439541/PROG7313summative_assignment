@@ -8,12 +8,12 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.spendid.app.data.database.DatabaseHelper
-import com.spendid.app.ui.activities.MainActivity
 import com.spendid.app.R
-import com.spendid.app.ui.activities.RegisterActivity
-import com.spendid.app.ui.activities.TutorialActivity
 import com.spendid.app.data.repository.UserRepository
+import com.spendid.app.util.UserPreferencesManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LoginActivity : AppCompatActivity() {
 
@@ -22,7 +22,7 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var usernameInput: TextInputEditText
     private lateinit var passwordInput: TextInputEditText
 
-    private val repository by lazy { UserRepository(DatabaseHelper(this)) }
+    private val repository by lazy { UserRepository(DatabaseHelper.getInstance(this)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,10 +63,19 @@ class LoginActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
 
-            val user = repository.login(username, password)
+            val user = withContext(Dispatchers.IO) {
+                repository.login(username, password)
+            }
 
             if (user != null) {
                 println("LOGIN SUCCESS: ${user.username}")
+
+                // Mark the user as logged in so notifications and gamification
+                // actually have a user context to operate against.
+                val prefs = UserPreferencesManager(this@LoginActivity)
+                prefs.setCurrentUserId(user.id)
+                prefs.setLoggedIn(true)
+                prefs.setTutorialCompleted(user.tutorialCompleted)
 
                 val intent = if (user.tutorialCompleted) {
                     Intent(this@LoginActivity, MainActivity::class.java)
@@ -75,10 +84,12 @@ class LoginActivity : AppCompatActivity() {
                 }
 
                 intent.putExtra("USER_ID", user.id)
-                intent.putExtra("USERNAME", user.username)  // Add this line
+                intent.putExtra("USERNAME", user.username)
 
                 startActivity(intent)
                 finish()
+            } else {
+                passwordLayout.error = "Invalid username or password"
             }
         }
     }

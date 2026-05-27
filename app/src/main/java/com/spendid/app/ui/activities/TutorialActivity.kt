@@ -1,10 +1,15 @@
 package com.spendid.app.ui.activities
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.isGone
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
@@ -18,8 +23,11 @@ import com.spendid.app.ui.fragments.tutorial.Step3Fragment
 import com.spendid.app.ui.fragments.tutorial.Step4Fragment
 import com.spendid.app.ui.adapters.TutorialPagerAdapter
 import com.spendid.app.data.repository.UserRepository
+import com.spendid.app.util.NotificationScheduler
 import com.spendid.app.util.UserPreferencesManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 class TutorialActivity : AppCompatActivity() {
@@ -38,14 +46,38 @@ class TutorialActivity : AppCompatActivity() {
     private var userId: Int = -1
     private var username: String = ""
 
-    // Add this to save preferences after tutorial
-    private fun saveUserPreferences() {
-        val userPrefs = UserPreferencesManager(this)
-        // Get values from your tutorial fragments and save them
-        // This should be called when tutorial is completed
+    private val userRepository by lazy { UserRepository(DatabaseHelper.getInstance(this)) }
+    private val budgetRepository by lazy { BudgetRepository(DatabaseHelper.getInstance(this)) }
+
+    /**
+     * Snapshot of what the user picked across the four tutorial steps.
+     * Captured at "GET STARTED" so that an async permission dialog can't
+     * race against the user backing into the tutorial.
+     */
+    private data class TutorialChoices(
+        val userName: String,
+        val salary: Double,
+        val financialGoal: String,
+        val spendingHabit: String,
+        val budgetAlerts: Boolean,
+        val dailyReminder: Boolean,
+        val badgeNotifications: Boolean
+    )
+
+    private var pendingChoices: TutorialChoices? = null
+
+    /**
+     * Triggered after the OS notification-permission dialog closes.
+     * We persist tutorial settings either way — the toggles reflect what
+     * the USER wanted; if the OS denied the actual permission, the
+     * NotificationHelper's per-send permission check will quietly drop them.
+     */
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        pendingChoices?.let { saveAndNavigate(it) }
+        pendingChoices = null
     }
-    private val userRepository by lazy { UserRepository(DatabaseHelper(this)) }
-    private val budgetRepository by lazy { BudgetRepository(DatabaseHelper(this)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,51 +145,97 @@ class TutorialActivity : AppCompatActivity() {
     }
 
     private fun completeTutorial() {
+        // Snapshot what the user picked from every step
+        val step1 = supportFragmentManager.findFragmentByTag("f0") as? Step1Fragment
+        val step2 = supportFragmentManager.findFragmentByTag("f1") as? Step2Fragment
+        val step3 = supportFragmentManager.findFragmentByTag("f2") as? Step3Fragment
+        val step4 = supportFragmentManager.findFragmentByTag("f3") as? Step4Fragment
+
+        val choices = TutorialChoices(
+            userName = step1?.getUserName() ?: username,
+            salary = step1?.getSalary() ?: 0.0,
+            financialGoal = step2?.getSelectedGoal() ?: "Save more money",
+            spendingHabit = step3?.getSelectedHabit() ?: "Mostly in control",
+            budgetAlerts = step4?.getBudgetAlerts() ?: true,
+            dailyReminder = step4?.getDailyReminder() ?: true,
+            badgeNotifications = step4?.getBadgeNotifications() ?: false
+        )
+
+        val wantsNotifications =
+            choices.budgetAlerts || choices.dailyReminder || choices.badgeNotifications
+
+        val needsSystemPermission =
+            wantsNotifications &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        this, Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+
+        if (needsSystemPermission) {
+            // The system permission dialog appears. saveAndNavigate runs
+            // after it closes, regardless of the user's choice.
+            pendingChoices = choices
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            // Either the user opted out of notifications, or we're on an
+            // older Android version where no runtime permission is needed,
+            // or it was already granted.
+            saveAndNavigate(choices)
+        }
+    }
+
+    private fun saveAndNavigate(choices: TutorialChoices) {
         lifecycleScope.launch {
-            // Get data from fragments
-            val step1Fragment = supportFragmentManager.findFragmentByTag("f0") as? Step1Fragment
-            val step2Fragment = supportFragmentManager.findFragmentByTag("f1") as? Step2Fragment
-            val step3Fragment = supportFragmentManager.findFragmentByTag("f2") as? Step3Fragment
-            val step4Fragment = supportFragmentManager.findFragmentByTag("f3") as? Step4Fragment
+            withContext(Dispatchers.IO) {
+                val user = userRepository.getUserById(userId)
+                if (user != null) {
+                    userRepository.updateTutorialOptions(
+                        userId = userId,
+                        financialGoal = choices.financialGoal,
+                        spendingHabit = choices.spendingHabit,
+                        budgetAlerts = choices.budgetAlerts,
+                        dailyReminder = choices.dailyReminder,
+                        badgeNotifications = choices.badgeNotifications
+                    )
+                    userRepository.updateUser(user.copy(tutorialCompleted = true))
+                }
 
-            val userName = step1Fragment?.getUserName() ?: username
-            val salary = step1Fragment?.getSalary() ?: 0.0
-            val financialGoal = step2Fragment?.getSelectedGoal() ?: ""
-            val spendingHabit = step3Fragment?.getSelectedHabit() ?: ""
-            val budgetAlerts = step4Fragment?.getBudgetAlerts() ?: true
-            val dailyReminder = step4Fragment?.getDailyReminder() ?: true
-            val badgeNotifications = step4Fragment?.getBadgeNotifications() ?: false
+                // Persist the friendly name typed into Step 1 so it survives
+                // app restarts. Without this, Home/Profile fall back to the
+                // login username after every relaunch.
+                if (choices.userName.isNotEmpty()) {
+                    userRepository.setDisplayName(userId, choices.userName)
+                }
 
-
-            // Update user in database
-            val user = userRepository.getUserById(userId)
-            if (user != null) {
-                userRepository.updateUserWithTutorialOptions(
-                    userId = userId,
-                    tutorialCompleted = true,
-                    financialGoal = financialGoal,
-                    spendingHabit = spendingHabit,
-                    budgetAlerts = budgetAlerts,
-                    dailyReminder = dailyReminder,
-                    badgeNotifications = badgeNotifications
-                )
-
-                // Save the monthly salary to budget table
-                if (salary > 0) {
+                if (choices.salary > 0) {
                     val calendar = Calendar.getInstance()
-                    val month = calendar.get(Calendar.MONTH)
-                    val year = calendar.get(Calendar.YEAR)
-                    budgetRepository.saveBudget(salary, month, year)
+                    budgetRepository.saveBudget(
+                        choices.salary,
+                        calendar.get(Calendar.MONTH),
+                        calendar.get(Calendar.YEAR)
+                    )
                 }
             }
 
-            // Navigate to MainActivity
+            val userPrefs = UserPreferencesManager(this@TutorialActivity)
+            userPrefs.setCurrentUserId(userId)
+            userPrefs.setLoggedIn(true)
+            userPrefs.setTutorialCompleted(true)
+
+            // Schedule the alarm regardless of OS permission state.
+            // If permission gets granted later (via system settings), the
+            // alarm is already in place and notifications will work.
+            if (choices.dailyReminder) {
+                NotificationScheduler.scheduleDailyReminder(this@TutorialActivity)
+            }
+
             startActivity(Intent(this@TutorialActivity, MainActivity::class.java).apply {
-                putExtra("USERNAME", if (userName.isNotEmpty()) userName else username)
+                putExtra(
+                    "USERNAME",
+                    if (choices.userName.isNotEmpty()) choices.userName else username
+                )
             })
             finish()
         }
-
-
     }
 }

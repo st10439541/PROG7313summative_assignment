@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.spendid.app.data.repository.CategoryRepository
@@ -14,6 +15,9 @@ import com.spendid.app.data.model.Expense
 import com.spendid.app.ui.adapters.ExpenseAdapter
 import com.spendid.app.data.repository.ExpenseRepository
 import com.spendid.app.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -21,18 +25,18 @@ import java.util.Locale
 class ExpensesFragment : Fragment() {
 
     private val expenseRepository by lazy {
-        ExpenseRepository(DatabaseHelper(requireContext()))
+        ExpenseRepository(DatabaseHelper.getInstance(requireContext()))
     }
 
     private val categoryRepository by lazy {
-        CategoryRepository(DatabaseHelper(requireContext()))
+        CategoryRepository(DatabaseHelper.getInstance(requireContext()))
     }
 
-    // MutableList so items can be removed
     private var allExpenses: MutableList<Expense> = mutableListOf()
 
     private lateinit var adapter: ExpenseAdapter
     private lateinit var recycler: RecyclerView
+    private lateinit var tvTotal: TextView
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -48,40 +52,51 @@ class ExpensesFragment : Fragment() {
         recycler = view.findViewById(R.id.recyclerExpenses)
         recycler.layoutManager = LinearLayoutManager(requireContext())
 
-        //Convert list to MutableList
-        allExpenses = expenseRepository.getAllExpenses().toMutableList()
+        tvTotal = view.findViewById(R.id.tvTotalExpenses)
 
-        // Pass delete lambda to adapter
+        // Adapter with empty list — populated when DB read completes
         adapter = ExpenseAdapter(allExpenses, categoryRepository) { expense, position ->
-
-            // Delete from database
-            expenseRepository.deleteExpense(expense.id)
-
-            // Remove from local list
-            allExpenses.removeAt(position)
-
-            // Notify adapter
-            adapter.notifyItemRemoved(position)
-
-            // Update total after deletion
-            val tvTotal = view.findViewById<TextView>(R.id.tvTotalExpenses)
-            val updatedTotal = allExpenses.sumOf { it.amount }
-            tvTotal.text = "R %.2f".format(updatedTotal)
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    expenseRepository.deleteExpense(expense.id)
+                }
+                if (position < allExpenses.size) {
+                    allExpenses.removeAt(position)
+                    adapter.notifyItemRemoved(position)
+                    updateTotal()
+                }
+            }
         }
-
         recycler.adapter = adapter
 
-        // Initial total display
-        val tvTotal = view.findViewById<TextView>(R.id.tvTotalExpenses)
+        val tvDate = view.findViewById<TextView>(R.id.tvDate)
+        val sdf = SimpleDateFormat("📅 MMMM yyyy", Locale.getDefault())
+        tvDate.text = sdf.format(Date())
+
+        loadExpenses()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        loadExpenses()
+    }
+
+    private fun loadExpenses() {
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                expenseRepository.getAllExpenses()
+            }
+            if (!isAdded) return@launch
+
+            allExpenses.clear()
+            allExpenses.addAll(loaded)
+            adapter.notifyDataSetChanged()
+            updateTotal()
+        }
+    }
+
+    private fun updateTotal() {
         val total = allExpenses.sumOf { it.amount }
         tvTotal.text = "R %.2f".format(total)
-
-        // Date label
-        val tvDate = view.findViewById<TextView>(R.id.tvDate)
-        val sdf = SimpleDateFormat(
-            "📅 MMMM yyyy",
-            Locale.getDefault()
-        )
-        tvDate.text = sdf.format(Date())
     }
 }

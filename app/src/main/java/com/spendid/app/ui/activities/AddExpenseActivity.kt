@@ -6,7 +6,9 @@ import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
@@ -28,11 +30,12 @@ import com.spendid.app.data.repository.CategoryRepository
 import com.spendid.app.data.database.DatabaseHelper
 import com.spendid.app.data.repository.ExpenseRepository
 import com.spendid.app.R
+import com.spendid.app.util.NotificationReceiver
+import com.spendid.app.util.ReceiptImageStore
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
-import com.spendid.app.util.NotificationReceiver
 
 class AddExpenseActivity : AppCompatActivity() {
 
@@ -50,19 +53,20 @@ class AddExpenseActivity : AppCompatActivity() {
     private var selectedCategoryId: Int = 1
     private var selectedDate: String = ""
     private var selectedTime: String = ""
-    private var selectedImageUri: Uri? = null
-    private var cameraImageUri: Uri? = null  // URI for the photo taken by camera
 
-    private val repository by lazy { ExpenseRepository(DatabaseHelper(this)) }
-    private val categoryRepository by lazy { CategoryRepository(DatabaseHelper(this)) }
+    // Transient URI from gallery/camera. Copied to filesDir at save time.
+    private var pendingImageUri: Uri? = null
+    // Temp file used by the camera (lives in cacheDir until we copy it).
+    private var cameraTempUri: Uri? = null
+
+    private val repository by lazy { ExpenseRepository(DatabaseHelper.getInstance(this)) }
+    private val categoryRepository by lazy { CategoryRepository(DatabaseHelper.getInstance(this)) }
     private var categories: List<Category> = listOf()
-
-    // ── Image Pickers ──────────────────────────────────────────────────────────
 
     private val galleryLauncher =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
             uri?.let {
-                selectedImageUri = it
+                pendingImageUri = it
                 ivReceiptPreview.setImageURI(it)
                 ivReceiptPreview.visibility = View.VISIBLE
             }
@@ -71,8 +75,8 @@ class AddExpenseActivity : AppCompatActivity() {
     private val cameraLauncher =
         registerForActivityResult(ActivityResultContracts.TakePicture()) { success: Boolean ->
             if (success) {
-                cameraImageUri?.let {
-                    selectedImageUri = it
+                cameraTempUri?.let {
+                    pendingImageUri = it
                     ivReceiptPreview.setImageURI(it)
                     ivReceiptPreview.visibility = View.VISIBLE
                 }
@@ -84,8 +88,6 @@ class AddExpenseActivity : AppCompatActivity() {
             if (granted) launchCamera()
             else Toast.makeText(this, "Camera permission denied", Toast.LENGTH_SHORT).show()
         }
-
-    // ──────────────────────────────────────────────────────────────────────────
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,12 +114,8 @@ class AddExpenseActivity : AppCompatActivity() {
         setupReceiptButton()
     }
 
-    // ── Receipt / Camera ──────────────────────────────────────────────────────
-
     private fun setupReceiptButton() {
-        btnAttachReceipt.setOnClickListener {
-            showImageSourceDialog()
-        }
+        btnAttachReceipt.setOnClickListener { showImageSourceDialog() }
     }
 
     private fun showImageSourceDialog() {
@@ -129,7 +127,7 @@ class AddExpenseActivity : AppCompatActivity() {
                     0 -> checkCameraPermissionAndLaunch()
                     1 -> galleryLauncher.launch("image/*")
                     2 -> {
-                        selectedImageUri = null
+                        pendingImageUri = null
                         ivReceiptPreview.setImageURI(null)
                         ivReceiptPreview.visibility = View.GONE
                     }
@@ -147,36 +145,27 @@ class AddExpenseActivity : AppCompatActivity() {
     }
 
     private fun launchCamera() {
+        // Temp file lives in cacheDir while the user takes the photo.
+        // It gets copied to filesDir in onSave.
         val photoFile = File.createTempFile(
-            "receipt_${System.currentTimeMillis()}",
-            ".jpg",
-            cacheDir
+            "receipt_${System.currentTimeMillis()}", ".jpg", cacheDir
         )
-        val uri = FileProvider.getUriForFile(
-            this,
-            "${packageName}.provider",
-            photoFile
-        )
-        cameraImageUri = uri
-        cameraLauncher.launch(uri)  // ← non-null Uri
+        val uri = FileProvider.getUriForFile(this, "${packageName}.provider", photoFile)
+        cameraTempUri = uri
+        cameraLauncher.launch(uri)
     }
-
-    // ──────────────────────────────────────────────────────────────────────────
 
     private fun loadCategories() {
         categories = categoryRepository.getAllCategories()
 
         val adapter = object : ArrayAdapter<Category>(
-            this,
-            android.R.layout.simple_spinner_item,
-            categories
+            this, android.R.layout.simple_spinner_item, categories
         ) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = convertView ?: layoutInflater.inflate(
                     android.R.layout.simple_spinner_item, parent, false
                 )
-                val tv = view as TextView
-                tv.text = "${getItem(position)?.icon} ${getItem(position)?.name}"
+                (view as TextView).text = "${getItem(position)?.icon} ${getItem(position)?.name}"
                 return view
             }
 
@@ -184,8 +173,7 @@ class AddExpenseActivity : AppCompatActivity() {
                 val view = convertView ?: layoutInflater.inflate(
                     android.R.layout.simple_spinner_dropdown_item, parent, false
                 )
-                val tv = view as TextView
-                tv.text = "${getItem(position)?.icon} ${getItem(position)?.name}"
+                (view as TextView).text = "${getItem(position)?.icon} ${getItem(position)?.name}"
                 return view
             }
         }
@@ -228,10 +216,8 @@ class AddExpenseActivity : AppCompatActivity() {
 
     private fun setDefaultDateTime() {
         val calendar = Calendar.getInstance()
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val timeFormat = SimpleDateFormat("hh:mm a", Locale.getDefault())
-        selectedDate = dateFormat.format(calendar.time)
-        selectedTime = timeFormat.format(calendar.time)
+        selectedDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(calendar.time)
+        selectedTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(calendar.time)
         btnDate.text = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(calendar.time)
         btnTime.text = selectedTime
     }
@@ -240,11 +226,9 @@ class AddExpenseActivity : AppCompatActivity() {
         btnDate.setOnClickListener {
             val c = Calendar.getInstance()
             DatePickerDialog(this, { _, year, month, day ->
-                selectedDate =
-                    String.Companion.format(Locale.US, "%d-%02d-%02d", year, month + 1, day)
+                selectedDate = String.format(Locale.US, "%d-%02d-%02d", year, month + 1, day)
                 val cal = Calendar.getInstance().apply { set(year, month, day) }
-                btnDate.text =
-                    SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(cal.time)
+                btnDate.text = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(cal.time)
             }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
         }
     }
@@ -255,7 +239,7 @@ class AddExpenseActivity : AppCompatActivity() {
             TimePickerDialog(this, { _, hour, minute ->
                 val amPm = if (hour < 12) "AM" else "PM"
                 val h = if (hour % 12 == 0) 12 else hour % 12
-                selectedTime = String.Companion.format(Locale.US, "%02d:%02d %s", h, minute, amPm)
+                selectedTime = String.format(Locale.US, "%02d:%02d %s", h, minute, amPm)
                 btnTime.text = selectedTime
             }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), false).show()
         }
@@ -275,17 +259,22 @@ class AddExpenseActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
+            // Copy the picked/captured image into permanent storage. Without
+            // this step the URI loses its read permission (gallery) or the
+            // backing file gets wiped (cacheDir for camera), and the next
+            // app launch shows broken receipt thumbnails.
+            val persistedPath: String? = pendingImageUri?.let { uri ->
+                ReceiptImageStore.persist(this, uri)
+            }
+
             val result = repository.insertExpense(
-                amount,
-                description,
-                selectedCategoryId,
-                selectedDate,
-                selectedTime,
-                selectedImageUri?.toString()  //passes the URI
+                amount, description, selectedCategoryId,
+                selectedDate, selectedTime, persistedPath
             )
 
             if (result > 0) {
                 Toast.makeText(this, "Expense saved successfully", Toast.LENGTH_SHORT).show()
+                onExpenseSaved()
                 finish()
             } else {
                 Toast.makeText(this, "Failed to save expense", Toast.LENGTH_SHORT).show()
@@ -297,10 +286,21 @@ class AddExpenseActivity : AppCompatActivity() {
         btnBack.setOnClickListener { finish() }
     }
 
-    private fun triggerBudgetCheck() {
-        val intent = Intent(this, NotificationReceiver::class.java).apply {
-            action = "BUDGET_CHECK"
+    private fun onExpenseSaved() {
+        Log.d("NOTIFICATION_DEBUG", "Expense saved, triggering budget check...")
+        if (!hasNotificationPermission()) {
+            Log.d("NOTIFICATION_DEBUG", "Skipping budget check — POST_NOTIFICATIONS not granted")
+            return
         }
+        val intent = Intent(this, NotificationReceiver::class.java).apply { action = "BUDGET_CHECK" }
         sendBroadcast(intent)
+        Log.d("NOTIFICATION_DEBUG", "Budget check broadcast sent")
     }
+
+    private fun hasNotificationPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else true
 }

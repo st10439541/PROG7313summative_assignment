@@ -30,9 +30,8 @@ class SetBudgetActivity : AppCompatActivity() {
         btnSaveBudget = findViewById(R.id.btnSaveBudget)
         btnBack = findViewById(R.id.btnBack)
 
-        budgetRepository = BudgetRepository(DatabaseHelper(this))
+        budgetRepository = BudgetRepository(DatabaseHelper.getInstance(this))
 
-        // Load existing budget if any
         loadExistingBudget()
 
         btnSaveBudget.setOnClickListener {

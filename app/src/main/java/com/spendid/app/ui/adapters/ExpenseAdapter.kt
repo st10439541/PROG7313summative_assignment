@@ -1,6 +1,5 @@
 package com.spendid.app.ui.adapters
 
-import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.spendid.app.data.repository.CategoryRepository
 import com.spendid.app.data.model.Expense
 import com.spendid.app.R
+import com.spendid.app.util.ReceiptImageStore
 
 class ExpenseAdapter(
     private val list: MutableList<Expense>,
@@ -41,20 +41,25 @@ class ExpenseAdapter(
 
         holder.title.text = item.description
         holder.meta.text = "$categoryIcon $categoryName • ${item.date}"
-        holder.amount.text = "R ${String.format("%.2f", item.amount)}"
+        holder.amount.text = "R ${"%.2f".format(item.amount)}"
         holder.dateTime.text = "${item.date} | ${item.time}"
 
-        // Receipt image
-        if (!item.imageUri.isNullOrEmpty()) {
-            holder.image.setImageURI(Uri.parse(item.imageUri))
-            holder.image.visibility = View.VISIBLE
+        // Resolve receipt image — file path (new) or content URI (legacy)
+        val stored = item.imageUri
+        if (!stored.isNullOrEmpty() && ReceiptImageStore.exists(stored)) {
+            try {
+                holder.image.setImageURI(ReceiptImageStore.toDisplayUri(stored))
+            } catch (e: Exception) {
+                holder.image.setImageResource(android.R.drawable.ic_menu_gallery)
+            }
         } else {
             holder.image.setImageResource(android.R.drawable.ic_menu_gallery)
-            holder.image.visibility = View.VISIBLE
         }
+        holder.image.visibility = View.VISIBLE
 
         holder.deleteButton.setOnClickListener {
-            onDelete(item, holder.adapterPosition)
+            val pos = holder.bindingAdapterPosition
+            if (pos != RecyclerView.NO_POSITION) onDelete(item, pos)
         }
     }
 

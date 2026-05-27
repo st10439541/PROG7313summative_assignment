@@ -5,6 +5,7 @@ data class UserEntity(
     val username: String,
     val passwordHash: String,
     val salt: String = "",
+    val displayName: String = "",
     val tutorialCompleted: Boolean = false,
     val financialGoal: String = "",
     val spendingHabit: String = "",

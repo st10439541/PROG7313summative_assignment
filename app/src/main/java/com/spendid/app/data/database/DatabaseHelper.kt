@@ -4,13 +4,15 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class DatabaseHelper(context: Context) :
-    SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+class DatabaseHelper private constructor(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION) {
 
     companion object {
 
         const val DATABASE_NAME = "spendid.db"
-        const val DATABASE_VERSION = 7
+        // v8 adds the displayName column to the users table so that the
+        // name a user types into the tutorial actually survives a relaunch.
+        const val DATABASE_VERSION = 8
 
         // ================= USERS =================
         const val TABLE_USERS = "users"
@@ -19,6 +21,9 @@ class DatabaseHelper(context: Context) :
         const val COL_PASSWORD_HASH = "passwordHash"
         const val COL_SALT = "salt"
         const val COL_TUTORIAL_COMPLETED = "tutorialCompleted"
+
+        // NEW: friendly name shown in greetings + on the profile screen
+        const val COL_DISPLAY_NAME = "displayName"
 
         // ================= TUTORIAL OPTIONS =================
         const val COL_FINANCIAL_GOAL = "financialGoal"
@@ -33,7 +38,7 @@ class DatabaseHelper(context: Context) :
         const val COL_EXPENSE_ID = "id"
         const val COL_AMOUNT = "amount"
         const val COL_DESCRIPTION = "description"
-        const val COL_EXPENSE_CATEGORY_ID = "expenseCategoryId"  // Changed to avoid conflict
+        const val COL_EXPENSE_CATEGORY_ID = "expenseCategoryId"
         const val COL_DATE = "date"
         const val COL_START_TIME = "startTime"
         const val COL_END_TIME = "endTime"
@@ -53,10 +58,19 @@ class DatabaseHelper(context: Context) :
         const val COL_CATEGORY_ID = "categoryId"
         const val COL_CATEGORY_NAME = "name"
         const val COL_CATEGORY_ICON = "icon"
+
+        // ================= SINGLETON =================
+        @Volatile
+        private var INSTANCE: DatabaseHelper? = null
+
+        fun getInstance(context: Context): DatabaseHelper {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: DatabaseHelper(context.applicationContext).also { INSTANCE = it }
+            }
+        }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        // Create Users Table
         db.execSQL(
             """
             CREATE TABLE $TABLE_USERS (
@@ -64,6 +78,7 @@ class DatabaseHelper(context: Context) :
                 $COL_USERNAME TEXT NOT NULL UNIQUE,
                 $COL_PASSWORD_HASH TEXT NOT NULL,
                 $COL_SALT TEXT NOT NULL DEFAULT '',
+                $COL_DISPLAY_NAME TEXT NOT NULL DEFAULT '',
                 $COL_TUTORIAL_COMPLETED INTEGER NOT NULL DEFAULT 0,
                 $COL_FINANCIAL_GOAL TEXT DEFAULT '',
                 $COL_SPENDING_HABIT TEXT DEFAULT '',
@@ -75,7 +90,6 @@ class DatabaseHelper(context: Context) :
             """.trimIndent()
         )
 
-        // Create Categories Table
         db.execSQL(
             """
             CREATE TABLE $TABLE_CATEGORIES (
@@ -86,23 +100,16 @@ class DatabaseHelper(context: Context) :
             """.trimIndent()
         )
 
-        // Insert default categories
         val defaultCategories = listOf(
-            "Food" to "🍔",
-            "Transport" to "🚗",
-            "Health" to "💊",
-            "Shopping" to "🛒",
-            "Entertainment" to "🎬",
-            "Other" to "📦"
+            "Food" to "🍔", "Transport" to "🚗", "Health" to "💊",
+            "Shopping" to "🛒", "Entertainment" to "🎬", "Other" to "📦"
         )
-
         for ((name, icon) in defaultCategories) {
             db.execSQL(
                 "INSERT INTO $TABLE_CATEGORIES ($COL_CATEGORY_NAME, $COL_CATEGORY_ICON) VALUES ('$name', '$icon')"
             )
         }
 
-        // Create Expenses Table
         db.execSQL(
             """
             CREATE TABLE $TABLE_EXPENSES (
@@ -119,7 +126,6 @@ class DatabaseHelper(context: Context) :
             """.trimIndent()
         )
 
-        // Create Budget Table
         db.execSQL(
             """
             CREATE TABLE $TABLE_BUDGET (
@@ -144,9 +150,7 @@ class DatabaseHelper(context: Context) :
                 db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_DAILY_REMINDER INTEGER DEFAULT 1")
                 db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_BADGE_NOTIFICATIONS INTEGER DEFAULT 0")
                 db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_DARK_MODE INTEGER DEFAULT 0")
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (e: Exception) { e.printStackTrace() }
         }
 
         if (oldVersion < 6) {
@@ -164,14 +168,11 @@ class DatabaseHelper(context: Context) :
                     )
                     """.trimIndent()
                 )
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (e: Exception) { e.printStackTrace() }
         }
 
         if (oldVersion < 7) {
             try {
-                // Create categories table
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS $TABLE_CATEGORIES (
@@ -181,30 +182,23 @@ class DatabaseHelper(context: Context) :
                     )
                     """.trimIndent()
                 )
-
-                // Insert default categories
-                val defaultCategories = listOf(
-                    "Food" to "🍔",
-                    "Transport" to "🚗",
-                    "Health" to "💊",
-                    "Shopping" to "🛒",
-                    "Entertainment" to "🎬",
-                    "Other" to "📦"
+                val defaults = listOf(
+                    "Food" to "🍔", "Transport" to "🚗", "Health" to "💊",
+                    "Shopping" to "🛒", "Entertainment" to "🎬", "Other" to "📦"
                 )
-
-                for ((name, icon) in defaultCategories) {
+                for ((name, icon) in defaults) {
                     db.execSQL("INSERT OR IGNORE INTO $TABLE_CATEGORIES ($COL_CATEGORY_NAME, $COL_CATEGORY_ICON) VALUES ('$name', '$icon')")
                 }
-
-                // Add expenseCategoryId column to expenses if it doesn't exist
                 try {
                     db.execSQL("ALTER TABLE $TABLE_EXPENSES ADD COLUMN $COL_EXPENSE_CATEGORY_ID INTEGER DEFAULT 1")
-                } catch (e: Exception) {
-                    // Column might already exist or other error
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+                } catch (e: Exception) { /* column may already exist */ }
+            } catch (e: Exception) { e.printStackTrace() }
+        }
+
+        if (oldVersion < 8) {
+            try {
+                db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_DISPLAY_NAME TEXT NOT NULL DEFAULT ''")
+            } catch (e: Exception) { e.printStackTrace() }
         }
     }
 }

@@ -1,8 +1,6 @@
-// com/spendid/app/ui/fragments/ProfileFragment.kt
 package com.spendid.app.ui.fragments
 
 import android.app.AlertDialog
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -36,9 +34,8 @@ import java.util.Calendar
 import java.util.Currency
 import java.util.Locale
 
-class ProfileFragment private constructor() : Fragment() {
+class ProfileFragment : Fragment() {
 
-    private var username: String = ""
     private lateinit var tvSalary: TextView
     private lateinit var tvTotalPoints: TextView
     private lateinit var tvPointsTier: TextView
@@ -50,45 +47,43 @@ class ProfileFragment private constructor() : Fragment() {
     private lateinit var switchMasterNotifications: SwitchMaterial
     private lateinit var budgetRepository: BudgetRepository
     private lateinit var gamificationManager: GamificationManager
-    private lateinit var userPreferencesManager: UserPreferencesManager
+    private lateinit var userPrefs: UserPreferencesManager
     private lateinit var userRepository: UserRepository
+
+    private lateinit var achievementsAdapter: AchievementsAdapter
     private var currentBudget: Budget? = null
 
     companion object {
+        // Kept for source-level compat with old callers — argument is ignored.
+        // Display name is read from UserPreferencesManager.
         fun newInstance(username: String): ProfileFragment {
             val fragment = ProfileFragment()
-            val args = Bundle()
-            args.putString("USERNAME", username)
-            fragment.arguments = args
+            fragment.arguments = Bundle().apply { putString("USERNAME", username) }
             return fragment
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        username = arguments?.getString("USERNAME") ?: "User"
-        val dbHelper = DatabaseHelper(requireContext())
+        val dbHelper = DatabaseHelper.getInstance(requireContext())
         budgetRepository = BudgetRepository(dbHelper)
-        gamificationManager = GamificationManager(requireContext())
-        userPreferencesManager = UserPreferencesManager(requireContext())
         userRepository = UserRepository(dbHelper)
+        gamificationManager = GamificationManager(requireContext())
+        userPrefs = UserPreferencesManager(requireContext())
     }
 
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View? {
-        return inflater.inflate(R.layout.activity_profile, container, false)
-    }
+    ): View? = inflater.inflate(R.layout.activity_profile, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-
         initializeViews(view)
         setupRecyclerView()
-        loadProfileData()
         setupClickListeners(view)
+        loadProfileData()
     }
 
     override fun onResume() {
@@ -97,12 +92,9 @@ class ProfileFragment private constructor() : Fragment() {
     }
 
     private fun initializeViews(view: View) {
-        val profileName = view.findViewById<TextView>(R.id.profileName)
-        profileName?.text = username
+        // Hide the email row entirely — the app never collects an email
+        // address, so showing a fabricated one is misleading.
 
-        val profileEmail = view.findViewById<TextView>(R.id.profileEmail)
-        val email = "${username.lowercase().replace(" ", "")}@email.com"
-        profileEmail?.text = email
 
         tvSalary = view.findViewById(R.id.tvSalary)
         tvTotalPoints = view.findViewById(R.id.tvTotalPoints)
@@ -116,124 +108,109 @@ class ProfileFragment private constructor() : Fragment() {
     }
 
     private fun setupRecyclerView() {
+        // Disabling nested scrolling is important if rvAchievements lives
+        // inside a NestedScrollView — without this, the inner list can fail
+        // to lay out items and appear empty.
         rvAchievements.layoutManager = LinearLayoutManager(context)
+        rvAchievements.isNestedScrollingEnabled = false
+        achievementsAdapter = AchievementsAdapter(emptyList())
+        rvAchievements.adapter = achievementsAdapter
     }
 
     private fun loadProfileData() {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                currentBudget = budgetRepository.getCurrentBudget()
-
-                val notificationsEnabled = userPreferencesManager.areBudgetAlertsEnabled() ||
-                        userPreferencesManager.isDailyReminderEnabled() ||
-                        userPreferencesManager.areBadgeNotificationsEnabled()
-
+            val result = withContext(Dispatchers.IO) {
+                val budget = budgetRepository.getCurrentBudget()
+                val notificationsEnabled =
+                    userPrefs.areBudgetAlertsEnabled() ||
+                            userPrefs.isDailyReminderEnabled() ||
+                            userPrefs.areBadgeNotificationsEnabled()
                 val pointsBreakdown = gamificationManager.calculatePoints()
+                val displayName = userPrefs.getDisplayName()
+                listOf(budget, notificationsEnabled, pointsBreakdown, displayName)
+            }
 
-                withContext(Dispatchers.Main) {
-                    val salaryAmount = currentBudget?.amount ?: 0.0
-                    val formatter = NumberFormat.getCurrencyInstance(Locale("en", "ZA"))
-                    formatter.currency = Currency.getInstance("ZAR")
-                    tvSalary.text = formatter.format(salaryAmount)
+            if (!isAdded || view == null) return@launch
 
-                    tvTotalPoints.text = "⭐ ${pointsBreakdown.totalPoints}"
-                    tvPointsTier.text = pointsBreakdown.tier
-                    tvSavingsPoints.text = pointsBreakdown.savingsPoints.toString()
-                    tvStreakPoints.text = pointsBreakdown.streakPoints.toString()
-                    tvGoalPoints.text = pointsBreakdown.goalPoints.toString()
-                    tvReductionPoints.text = pointsBreakdown.spendingReductionPoints.toString()
+            @Suppress("UNCHECKED_CAST")
+            val budget = result[0] as? Budget
+            val notificationsEnabled = result[1] as Boolean
+            val pointsBreakdown = result[2] as GamificationManager.PointsBreakdown
+            val displayName = result[3] as String
 
-                    val adapter = AchievementsAdapter(pointsBreakdown.achievements)
-                    rvAchievements.adapter = adapter
+            currentBudget = budget
 
-                    switchMasterNotifications.isChecked = notificationsEnabled
-                }
+            view?.findViewById<TextView>(R.id.profileName)?.text = displayName
+
+            val salaryAmount = budget?.amount ?: 0.0
+            val formatter = NumberFormat.getCurrencyInstance(Locale("en", "ZA"))
+            formatter.currency = Currency.getInstance("ZAR")
+            tvSalary.text = formatter.format(salaryAmount)
+
+            tvTotalPoints.text = "⭐ ${pointsBreakdown.totalPoints}"
+            tvPointsTier.text = pointsBreakdown.tier
+            tvSavingsPoints.text = pointsBreakdown.savingsPoints.toString()
+            tvStreakPoints.text = pointsBreakdown.streakPoints.toString()
+            tvGoalPoints.text = pointsBreakdown.goalPoints.toString()
+            tvReductionPoints.text = pointsBreakdown.spendingReductionPoints.toString()
+
+            // Update the existing adapter in place rather than swapping it out,
+            // so the RecyclerView keeps its scroll state and animations.
+            achievementsAdapter = AchievementsAdapter(pointsBreakdown.achievements)
+            rvAchievements.adapter = achievementsAdapter
+
+            // Detach the listener while setting checked to avoid an infinite
+            // load → set → callback → load loop.
+            switchMasterNotifications.setOnCheckedChangeListener(null)
+            switchMasterNotifications.isChecked = notificationsEnabled
+            switchMasterNotifications.setOnCheckedChangeListener { _, isChecked ->
+                toggleAllNotifications(isChecked)
             }
         }
     }
 
     private fun setupClickListeners(view: View) {
-        val salaryRow = view.findViewById<LinearLayout>(R.id.salaryRow)
-        salaryRow?.setOnClickListener {
-            showEditSalaryDialog()
-        }
-
-        val btnEditProfile = view.findViewById<LinearLayout>(R.id.btnEditProfile)
-        btnEditProfile?.setOnClickListener {
-            showEditProfileDialog()
-        }
-
-        switchMasterNotifications.setOnCheckedChangeListener { _, isChecked ->
-            toggleAllNotifications(isChecked)
-        }
-
-        val btnAchievements = view.findViewById<LinearLayout>(R.id.btnAchievements)
-        btnAchievements?.setOnClickListener {
-            showAchievementsDetailDialog()
-        }
-
-        val btnLogout = view.findViewById<MaterialButton>(R.id.btnLogout)
-        btnLogout?.setOnClickListener {
-            performLogout()
-        }
+        view.findViewById<LinearLayout>(R.id.salaryRow)?.setOnClickListener { showEditSalaryDialog() }
+        view.findViewById<LinearLayout>(R.id.btnEditProfile)?.setOnClickListener { showEditProfileDialog() }
+        view.findViewById<LinearLayout>(R.id.btnAchievements)?.setOnClickListener { showAchievementsDetailDialog() }
+        view.findViewById<MaterialButton>(R.id.btnLogout)?.setOnClickListener { performLogout() }
     }
 
-    // In ProfileFragment.kt, replace the toggleAllNotifications method with this:
     private fun toggleAllNotifications(enabled: Boolean) {
-        val userId = userPreferencesManager.getCurrentUserId()
-        if (userId != -1) {
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) {
-                    // Use updateTutorialOptions WITHOUT darkMode parameter
-                    userRepository.updateTutorialOptions(
-                        userId = userId,
-                        financialGoal = userPreferencesManager.getFinancialGoal(),
-                        spendingHabit = userPreferencesManager.getSpendingHabit(),
-                        budgetAlerts = enabled,
-                        dailyReminder = enabled,
-                        badgeNotifications = enabled
-                    )
+        if (userPrefs.getCurrentUserId() == -1) return
 
-                    if (enabled) {
-                        NotificationScheduler.scheduleDailyReminder(requireContext())
-                    } else {
-                        NotificationScheduler.cancelDailyReminder(requireContext())
-                    }
-                }
-
-                withContext(Dispatchers.Main) {
-                    val message = if (enabled) {
-                        "All notifications enabled"
-                    } else {
-                        "All notifications disabled"
-                    }
-                    Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
-
-                    loadProfileData()
-                }
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                userPrefs.setBudgetAlertsEnabled(enabled)
+                userPrefs.setDailyReminderEnabled(enabled)
+                userPrefs.setBadgeNotificationsEnabled(enabled)
             }
+
+            if (enabled) NotificationScheduler.scheduleDailyReminder(requireContext())
+            else NotificationScheduler.cancelDailyReminder(requireContext())
+
+            if (!isAdded) return@launch
+            val message = if (enabled) "All notifications enabled" else "All notifications disabled"
+            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun showAchievementsDetailDialog() {
         lifecycleScope.launch {
-            val pointsBreakdown = withContext(Dispatchers.IO) {
-                gamificationManager.calculatePoints()
-            }
+            val breakdown = withContext(Dispatchers.IO) { gamificationManager.calculatePoints() }
+            if (!isAdded) return@launch
 
-            val achievements = pointsBreakdown.achievements
-            val unlockedCount = achievements.count { it.unlocked }
-            val totalCount = achievements.size
-
+            val achievements = breakdown.achievements
+            val unlocked = achievements.count { it.unlocked }
             val message = buildString {
-                append("Achievements: $unlockedCount/$totalCount unlocked\n")
-                append("Total Points: ${pointsBreakdown.totalPoints} ⭐\n")
-                append("Tier: ${pointsBreakdown.tier}\n\n")
-                achievements.forEach { achievement ->
-                    val status = if (achievement.unlocked) "✅" else "🔒"
-                    append("$status ${achievement.icon} ${achievement.title}\n")
-                    append("   ${achievement.description}\n")
-                    append("   Progress: ${(achievement.progress * 100).toInt()}% • +${achievement.points} pts\n\n")
+                append("Achievements: $unlocked/${achievements.size} unlocked\n")
+                append("Total Points: ${breakdown.totalPoints} ⭐\n")
+                append("Tier: ${breakdown.tier}\n\n")
+                achievements.forEach { a ->
+                    val status = if (a.unlocked) "✅" else "🔒"
+                    append("$status ${a.icon} ${a.title}\n")
+                    append("   ${a.description}\n")
+                    append("   Progress: ${(a.progress * 100).toInt()}% • +${a.points} pts\n\n")
                 }
             }
 
@@ -248,23 +225,15 @@ class ProfileFragment private constructor() : Fragment() {
     private fun showEditSalaryDialog() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_edit_salary, null)
         val etSalary = dialogView.findViewById<EditText>(R.id.etSalary)
-
-        val currentAmount = currentBudget?.amount ?: 0.0
-        etSalary.setText(currentAmount.toInt().toString())
+        etSalary.setText(((currentBudget?.amount ?: 0.0).toInt()).toString())
 
         AlertDialog.Builder(requireContext())
             .setTitle("Edit Monthly Salary")
             .setView(dialogView)
             .setPositiveButton("Save") { _, _ ->
-                val salaryText = etSalary.text.toString().trim()
-                if (salaryText.isNotEmpty()) {
-                    val newSalary = salaryText.toDoubleOrNull()
-                    if (newSalary != null && newSalary > 0) {
-                        saveSalary(newSalary)
-                    } else {
-                        Toast.makeText(requireContext(), "Please enter a valid salary amount", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                val newSalary = etSalary.text.toString().trim().toDoubleOrNull()
+                if (newSalary != null && newSalary > 0) saveSalary(newSalary)
+                else Toast.makeText(requireContext(), "Please enter a valid salary amount", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -275,13 +244,13 @@ class ProfileFragment private constructor() : Fragment() {
             val calendar = Calendar.getInstance()
             val month = calendar.get(Calendar.MONTH)
             val year = calendar.get(Calendar.YEAR)
-
             val minGoal = currentBudget?.minGoal
             val maxGoal = currentBudget?.maxGoal
 
             val result = withContext(Dispatchers.IO) {
                 budgetRepository.saveBudget(newSalary, month, year, minGoal, maxGoal)
             }
+            if (!isAdded) return@launch
 
             if (result != -1L) {
                 loadProfileData()
@@ -295,30 +264,28 @@ class ProfileFragment private constructor() : Fragment() {
     private fun showEditProfileDialog() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_edit_profile, null)
         val etName = dialogView.findViewById<EditText>(R.id.etName)
-        val etEmail = dialogView.findViewById<EditText>(R.id.etEmail)
 
-        etName.setText(username)
-        val profileEmail = view?.findViewById<TextView>(R.id.profileEmail)?.text.toString()
-        etEmail.setText(profileEmail)
+        // Hide the email field — we never collect an email and saving a
+        // value here would be a lie. The XML element stays for layout
+        // compatibility but is invisible.
+        dialogView.findViewById<EditText>(R.id.etEmail)?.visibility = View.GONE
+
+        etName.setText(userPrefs.getDisplayName())
 
         AlertDialog.Builder(requireContext())
             .setTitle("Edit Profile")
             .setView(dialogView)
             .setPositiveButton("Save") { _, _ ->
                 val newName = etName.text.toString().trim()
-                val newEmail = etEmail.text.toString().trim()
-
-                if (newName.isNotEmpty()) {
-                    val profileName = view?.findViewById<TextView>(R.id.profileName)
-                    profileName?.text = newName
-                    username = newName
-
-                    val profileEmailView = view?.findViewById<TextView>(R.id.profileEmail)
-                    profileEmailView?.text = newEmail
-
-                    Toast.makeText(requireContext(), "Profile updated successfully", Toast.LENGTH_SHORT).show()
-                } else {
+                if (newName.isEmpty()) {
                     Toast.makeText(requireContext(), "Name cannot be empty", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { userPrefs.setDisplayName(newName) }
+                    if (!isAdded) return@launch
+                    loadProfileData()
+                    Toast.makeText(requireContext(), "Profile updated successfully", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -326,8 +293,8 @@ class ProfileFragment private constructor() : Fragment() {
     }
 
     private fun performLogout() {
-        val prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("is_logged_in", false).apply()
+        userPrefs.setLoggedIn(false)
+        userPrefs.setCurrentUserId(-1)
 
         NotificationScheduler.cancelDailyReminder(requireContext())
 

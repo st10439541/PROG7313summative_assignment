@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
     <application
+        android:name=".SpendidApplication"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -34,15 +37,23 @@
         <activity android:name=".ui.activities.RegisterActivity" android:exported="false" />
         <activity android:name=".ui.activities.TutorialActivity" android:exported="false" />
 
-
-        <!-- Your existing container activities -->
+        <!-- Container -->
         <activity android:name=".ui.activities.MainActivity" android:exported="false" />
-
 
         <!-- Features -->
         <activity android:name=".ui.activities.AddExpenseActivity" android:exported="false" />
         <activity android:name=".ui.activities.ProfileActivity" android:exported="false" />
-        <activity android:name=".ui.activities.SetBudgetActivity" android:exported="false"/>
+        <activity android:name=".ui.activities.SetBudgetActivity" android:exported="false" />
+
+        <!-- Receivers -->
+        <receiver
+            android:name=".util.NotificationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="DAILY_REMINDER" />
+                <action android:name="BUDGET_CHECK" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

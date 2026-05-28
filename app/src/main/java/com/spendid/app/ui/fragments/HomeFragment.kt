@@ -42,9 +42,6 @@ class HomeFragment : Fragment() {
     private lateinit var userPrefs: UserPreferencesManager
 
     companion object {
-        // Kept for source-level compatibility with old callers. The argument
-        // is ignored — display name is read from UserPreferencesManager so
-        // it survives relaunches and reflects edits made on the Profile tab.
         fun newInstance(username: String): HomeFragment {
             val fragment = HomeFragment()
             fragment.arguments = Bundle().apply { putString("USERNAME", username) }
@@ -105,7 +102,6 @@ class HomeFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        // Pull the latest display name in case the user just edited it on Profile.
         refreshDisplayName()
         loadRecentExpenses()
         loadBudgetData()
@@ -196,23 +192,11 @@ class HomeFragment : Fragment() {
             data class Snapshot(val budget: Budget?, val monthlyTotal: Double)
 
             val snapshot = withContext(Dispatchers.IO) {
-                val expenses = expenseRepository.getAllExpenses()
                 val currentBudget = budgetRepository.getCurrentBudget()
-
-                val calendar = Calendar.getInstance()
-                val currentMonth = calendar.get(Calendar.MONTH)
-                val currentYear = calendar.get(Calendar.YEAR)
-                val parser = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-
-                val monthlyTotal = expenses.filter { expense ->
-                    try {
-                        val date = parser.parse(expense.date) ?: return@filter false
-                        val cal = Calendar.getInstance().apply { time = date }
-                        cal.get(Calendar.MONTH) == currentMonth &&
-                                cal.get(Calendar.YEAR) == currentYear
-                    } catch (e: Exception) { false }
-                }.sumOf { it.amount }
-
+                val monthlyTotal = expenseRepository.getTotalExpensesForMonth(
+                    Calendar.getInstance().get(Calendar.MONTH),
+                    Calendar.getInstance().get(Calendar.YEAR)
+                )
                 Snapshot(currentBudget, monthlyTotal)
             }
 

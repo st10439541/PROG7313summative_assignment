@@ -54,9 +54,7 @@ class AddExpenseActivity : AppCompatActivity() {
     private var selectedDate: String = ""
     private var selectedTime: String = ""
 
-    // Transient URI from gallery/camera. Copied to filesDir at save time.
     private var pendingImageUri: Uri? = null
-    // Temp file used by the camera (lives in cacheDir until we copy it).
     private var cameraTempUri: Uri? = null
 
     private val repository by lazy { ExpenseRepository(DatabaseHelper.getInstance(this)) }
@@ -69,6 +67,7 @@ class AddExpenseActivity : AppCompatActivity() {
                 pendingImageUri = it
                 ivReceiptPreview.setImageURI(it)
                 ivReceiptPreview.visibility = View.VISIBLE
+                Toast.makeText(this, "Image selected. It will be saved with the expense.", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -79,7 +78,10 @@ class AddExpenseActivity : AppCompatActivity() {
                     pendingImageUri = it
                     ivReceiptPreview.setImageURI(it)
                     ivReceiptPreview.visibility = View.VISIBLE
+                    Toast.makeText(this, "Photo captured. It will be saved with the expense.", Toast.LENGTH_SHORT).show()
                 }
+            } else {
+                Toast.makeText(this, "Photo capture failed", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -130,6 +132,7 @@ class AddExpenseActivity : AppCompatActivity() {
                         pendingImageUri = null
                         ivReceiptPreview.setImageURI(null)
                         ivReceiptPreview.visibility = View.GONE
+                        Toast.makeText(this, "Image removed", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -145,8 +148,6 @@ class AddExpenseActivity : AppCompatActivity() {
     }
 
     private fun launchCamera() {
-        // Temp file lives in cacheDir while the user takes the photo.
-        // It gets copied to filesDir in onSave.
         val photoFile = File.createTempFile(
             "receipt_${System.currentTimeMillis()}", ".jpg", cacheDir
         )
@@ -259,12 +260,12 @@ class AddExpenseActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // Copy the picked/captured image into permanent storage. Without
-            // this step the URI loses its read permission (gallery) or the
-            // backing file gets wiped (cacheDir for camera), and the next
-            // app launch shows broken receipt thumbnails.
-            val persistedPath: String? = pendingImageUri?.let { uri ->
-                ReceiptImageStore.persist(this, uri)
+            var persistedPath: String? = null
+            if (pendingImageUri != null) {
+                persistedPath = ReceiptImageStore.persist(this, pendingImageUri!!, showErrorToast = true)
+                if (persistedPath == null) {
+                    Toast.makeText(this, "Warning: Could not save receipt image", Toast.LENGTH_LONG).show()
+                }
             }
 
             val result = repository.insertExpense(

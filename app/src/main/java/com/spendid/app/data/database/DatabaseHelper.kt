@@ -10,9 +10,7 @@ class DatabaseHelper private constructor(context: Context) :
     companion object {
 
         const val DATABASE_NAME = "spendid.db"
-        // v8 adds the displayName column to the users table so that the
-        // name a user types into the tutorial actually survives a relaunch.
-        const val DATABASE_VERSION = 8
+        const val DATABASE_VERSION = 9  // Incremented version
 
         // ================= USERS =================
         const val TABLE_USERS = "users"
@@ -22,7 +20,6 @@ class DatabaseHelper private constructor(context: Context) :
         const val COL_SALT = "salt"
         const val COL_TUTORIAL_COMPLETED = "tutorialCompleted"
 
-        // NEW: friendly name shown in greetings + on the profile screen
         const val COL_DISPLAY_NAME = "displayName"
 
         // ================= TUTORIAL OPTIONS =================
@@ -67,6 +64,14 @@ class DatabaseHelper private constructor(context: Context) :
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: DatabaseHelper(context.applicationContext).also { INSTANCE = it }
             }
+        }
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        // Enable foreign key constraints
+        if (!db.isReadOnly) {
+            db.execSQL("PRAGMA foreign_keys=ON;")
         }
     }
 
@@ -121,7 +126,7 @@ class DatabaseHelper private constructor(context: Context) :
                 $COL_START_TIME TEXT NOT NULL,
                 $COL_END_TIME TEXT NOT NULL,
                 $COL_IMAGE_URI TEXT,
-                FOREIGN KEY ($COL_EXPENSE_CATEGORY_ID) REFERENCES $TABLE_CATEGORIES($COL_CATEGORY_ID)
+                FOREIGN KEY ($COL_EXPENSE_CATEGORY_ID) REFERENCES $TABLE_CATEGORIES($COL_CATEGORY_ID) ON DELETE SET DEFAULT
             )
             """.trimIndent()
         )
@@ -198,6 +203,48 @@ class DatabaseHelper private constructor(context: Context) :
         if (oldVersion < 8) {
             try {
                 db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_DISPLAY_NAME TEXT NOT NULL DEFAULT ''")
+            } catch (e: Exception) { e.printStackTrace() }
+        }
+
+        if (oldVersion < 9) {
+            try {
+                // Recreate expenses table with proper foreign key constraint
+                // First, create a temporary table with the old data
+                db.execSQL("ALTER TABLE $TABLE_EXPENSES RENAME TO ${TABLE_EXPENSES}_old")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE $TABLE_EXPENSES (
+                        $COL_EXPENSE_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                        $COL_AMOUNT REAL NOT NULL,
+                        $COL_DESCRIPTION TEXT NOT NULL,
+                        $COL_EXPENSE_CATEGORY_ID INTEGER NOT NULL,
+                        $COL_DATE TEXT NOT NULL,
+                        $COL_START_TIME TEXT NOT NULL,
+                        $COL_END_TIME TEXT NOT NULL,
+                        $COL_IMAGE_URI TEXT,
+                        FOREIGN KEY ($COL_EXPENSE_CATEGORY_ID) REFERENCES $TABLE_CATEGORIES($COL_CATEGORY_ID) ON DELETE SET DEFAULT
+                    )
+                    """.trimIndent()
+                )
+
+                // Copy data back
+                db.execSQL(
+                    """
+                    INSERT INTO $TABLE_EXPENSES (
+                        $COL_EXPENSE_ID, $COL_AMOUNT, $COL_DESCRIPTION, 
+                        $COL_EXPENSE_CATEGORY_ID, $COL_DATE, $COL_START_TIME, 
+                        $COL_END_TIME, $COL_IMAGE_URI
+                    )
+                    SELECT $COL_EXPENSE_ID, $COL_AMOUNT, $COL_DESCRIPTION, 
+                           $COL_EXPENSE_CATEGORY_ID, $COL_DATE, $COL_START_TIME, 
+                           $COL_END_TIME, $COL_IMAGE_URI
+                    FROM ${TABLE_EXPENSES}_old
+                    """.trimIndent()
+                )
+
+                // Drop the old table
+                db.execSQL("DROP TABLE ${TABLE_EXPENSES}_old")
             } catch (e: Exception) { e.printStackTrace() }
         }
     }

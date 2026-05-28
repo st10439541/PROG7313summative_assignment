@@ -11,20 +11,21 @@ import java.util.Calendar
  * Gamification model
  * ------------------
  *
- * The app operates on a FIXED MONTHLY SALARY supplied during the tutorial,
- * stored in budget.amount. Spending discipline is rewarded; income is not
- * tracked separately.
+ * The app operates on a FIXED MONTHLY SALARY supplied during the tutorial
+ * (stored in budget.amount). minGoal/maxGoal are user-defined SPENDING
+ * targets set in SetBudgetActivity.
  *
- * The user-defined goals (set in SetBudgetActivity) are BOTH spending-side:
- *   - minGoal: lower spending target (essentials floor — staying above this
- *              indicates realistic budgeting)
- *   - maxGoal: upper spending cap (the line you do NOT want to cross)
+ * Achievements are evaluated against the PROJECTED end-of-month outcome
+ * based on current spending pace, gated by a minimum number of days of
+ * data. Without this gate, a user on day 1 with R0 spent would
+ * automatically unlock every "savings" achievement instantly, which is
+ * what the previous version did and what felt wrong.
  *
- * Points buckets surfaced in ProfileFragment:
- *   - savingsPoints           % of budget unspent
- *   - streakPoints            days under daily budget allocation
- *   - goalPoints              hitting the spending goals you set
- *   - spendingReductionPoints month-over-month reduction
+ *   projectionFactor   = daysInMonth / dayOfMonth
+ *   projectedSpend     = currentSpend * projectionFactor
+ *   projectedSavedPct  = 100 - (projectedSpend / budget.amount) * 100
+ *
+ * Achievements lock until dayOfMonth >= MIN_DAYS_FOR_PROJECTION (7).
  */
 class GamificationManager(private val context: Context) {
 
@@ -34,28 +35,28 @@ class GamificationManager(private val context: Context) {
     private val userPrefs = UserPreferencesManager(context)
 
     companion object {
-        // % of budget unspent
+        /** Days into the month before any % / cap achievement can unlock. */
+        const val MIN_DAYS_FOR_PROJECTION = 7
+
+        // % of budget projected unspent at end of month
         const val POINTS_SAVING_10_PERCENT = 100
         const val POINTS_SAVING_25_PERCENT = 250
         const val POINTS_SAVING_50_PERCENT = 500
 
-        // Daily streaks
+        // Daily streak (existing semantics — count of days under daily budget)
         const val POINTS_UNDER_BUDGET_DAILY = 10
         const val POINTS_STREAK_7_DAYS = 150
         const val POINTS_STREAK_30_DAYS = 1000
 
-        // Hitting USER-DEFINED spending goals — the centrepiece
-        const val POINTS_UNDER_SPENDING_CAP = 400   // expenses <= maxGoal
-        const val POINTS_IN_SPENDING_RANGE  = 250   // minGoal <= expenses <= maxGoal
+        // User-defined spending goals
+        const val POINTS_UNDER_SPENDING_CAP = 400
+        const val POINTS_IN_SPENDING_RANGE  = 250
 
-        // Small acknowledgment for picking a goal in the tutorial
         const val POINTS_TUTORIAL_GOAL_PICKED = 50
 
-        // Month-over-month reduction
         const val POINTS_REDUCE_SPENDING_20 = 300
         const val POINTS_REDUCE_SPENDING_50 = 750
 
-        // Tiers
         const val TIER_BRONZE   = "Bronze Saver"
         const val TIER_SILVER   = "Silver Saver"
         const val TIER_GOLD     = "Gold Saver"
@@ -95,19 +96,19 @@ class GamificationManager(private val context: Context) {
         var streakPoints = 0
         var spendingReductionPoints = 0
         var goalPoints = 0
-        val achievements = mutableListOf<Achievement>()
 
         val calendar = Calendar.getInstance()
         val currentMonth = calendar.get(Calendar.MONTH)
         val currentYear = calendar.get(Calendar.YEAR)
+        val dayOfMonth = calendar.get(Calendar.DAY_OF_MONTH)
+        val daysInMonth = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val haveEnoughData = dayOfMonth >= MIN_DAYS_FOR_PROJECTION
 
         val budget = budgetRepo.getBudget(currentMonth, currentYear)
         val totalExpenses = expenseRepo.getTotalExpensesForMonth(currentMonth, currentYear)
         val financialGoal = userPrefs.getFinancialGoal()
 
-        // Tutorial-goal bonus: a flat acknowledgment that the user thought
-        // about their financial direction. Kept small so it can't dominate
-        // the score and make the "Goal" bucket feel like a freebie.
+        // Tutorial goal selection is acknowledged regardless of time/data.
         goalPoints = when (financialGoal) {
             UserPreferencesManager.GOAL_REACH_GOAL,
             UserPreferencesManager.GOAL_HOUSEHOLD,
@@ -116,27 +117,35 @@ class GamificationManager(private val context: Context) {
             else -> 0
         }
 
-        var percentageSaved = 0.0
+        // Projection-based metrics
+        val projectionFactor =
+            if (dayOfMonth > 0) daysInMonth.toDouble() / dayOfMonth.toDouble() else 1.0
+        val projectedSpend = totalExpenses * projectionFactor
+
+        var currentSavedPct = 0.0     // for progress display
+        var projectedSavedPct = 0.0   // for unlock decisions
         var daysUnderBudget = 0
-        var underSpendingCap = false
-        var inSpendingRange = false
+        var underCapUnlocked = false
+        var inRangeUnlocked = false
 
         if (budget != null && budget.amount > 0) {
-            val percentageUsed = (totalExpenses / budget.amount) * 100
-            percentageSaved = (100 - percentageUsed).coerceAtLeast(0.0)
+            currentSavedPct = (100 - (totalExpenses / budget.amount) * 100).coerceAtLeast(0.0)
+            projectedSavedPct = (100 - (projectedSpend / budget.amount) * 100).coerceAtLeast(0.0)
 
-            savingsPoints = when {
-                percentageSaved >= 50 -> POINTS_SAVING_50_PERCENT
-                percentageSaved >= 25 -> POINTS_SAVING_25_PERCENT
-                percentageSaved >= 10 -> POINTS_SAVING_10_PERCENT
-                else -> 0
+            // % savings — projection-gated
+            if (haveEnoughData) {
+                savingsPoints = when {
+                    projectedSavedPct >= 50 -> POINTS_SAVING_50_PERCENT
+                    projectedSavedPct >= 25 -> POINTS_SAVING_25_PERCENT
+                    projectedSavedPct >= 10 -> POINTS_SAVING_10_PERCENT
+                    else -> 0
+                }
             }
 
-            // Month-over-month reduction
+            // Month-over-month reduction (no time gate — it's already retrospective)
             val previousMonth = if (currentMonth == 0) 11 else currentMonth - 1
             val previousYear  = if (currentMonth == 0) currentYear - 1 else currentYear
             val previousExpenses = expenseRepo.getTotalExpensesForMonth(previousMonth, previousYear)
-
             if (previousExpenses > 0) {
                 val reductionPercent = ((previousExpenses - totalExpenses) / previousExpenses) * 100
                 spendingReductionPoints = when {
@@ -146,7 +155,7 @@ class GamificationManager(private val context: Context) {
                 }
             }
 
-            // Daily streak
+            // Daily streak — already inherently time-aware
             daysUnderBudget = expenseRepo.getDaysUnderBudget()
             streakPoints = daysUnderBudget * POINTS_UNDER_BUDGET_DAILY
             if (daysUnderBudget >= 30) {
@@ -155,38 +164,36 @@ class GamificationManager(private val context: Context) {
                 streakPoints += POINTS_STREAK_7_DAYS
             }
 
-            // === Spending-goal awards (the centrepiece) ===
+            // Spending-cap goals — projection-gated
             val minGoal = budget.minGoal ?: 0.0
             val maxGoal = budget.maxGoal ?: 0.0
 
-            if (maxGoal > 0 && totalExpenses <= maxGoal) {
-                underSpendingCap = true
+            if (haveEnoughData && maxGoal > 0 && projectedSpend <= maxGoal) {
+                underCapUnlocked = true
                 goalPoints += POINTS_UNDER_SPENDING_CAP
             }
-
-            // Sweet spot only makes sense when both targets are set AND
-            // sensibly ordered. Bonus on top of the cap reward.
-            if (minGoal > 0 && maxGoal > 0 && minGoal < maxGoal &&
-                totalExpenses in minGoal..maxGoal
+            if (haveEnoughData && minGoal > 0 && maxGoal > 0 && minGoal < maxGoal &&
+                projectedSpend in minGoal..maxGoal
             ) {
-                inSpendingRange = true
+                inRangeUnlocked = true
                 goalPoints += POINTS_IN_SPENDING_RANGE
             }
         }
 
-        achievements.addAll(
-            buildAchievements(
-                percentageSaved = percentageSaved,
-                totalExpenses = totalExpenses,
-                daysUnderBudget = daysUnderBudget,
-                reductionPoints = spendingReductionPoints,
-                tutorialGoalPoints = goalPoints, // includes spending-goal awards
-                financialGoal = financialGoal,
-                minGoal = budget?.minGoal,
-                maxGoal = budget?.maxGoal,
-                underSpendingCap = underSpendingCap,
-                inSpendingRange = inSpendingRange
-            )
+        val achievements = buildAchievements(
+            haveEnoughData = haveEnoughData,
+            dayOfMonth = dayOfMonth,
+            currentSavedPct = currentSavedPct,
+            projectedSavedPct = projectedSavedPct,
+            projectedSpend = projectedSpend,
+            daysUnderBudget = daysUnderBudget,
+            reductionPoints = spendingReductionPoints,
+            tutorialGoalPoints = goalPoints,
+            financialGoal = financialGoal,
+            minGoal = budget?.minGoal,
+            maxGoal = budget?.maxGoal,
+            underCapUnlocked = underCapUnlocked,
+            inRangeUnlocked = inRangeUnlocked
         )
 
         val totalPoints = savingsPoints + streakPoints + goalPoints + spendingReductionPoints
@@ -212,69 +219,71 @@ class GamificationManager(private val context: Context) {
     }
 
     private fun buildAchievements(
-        percentageSaved: Double,
-        totalExpenses: Double,
+        haveEnoughData: Boolean,
+        dayOfMonth: Int,
+        currentSavedPct: Double,
+        projectedSavedPct: Double,
+        projectedSpend: Double,
         daysUnderBudget: Int,
         reductionPoints: Int,
         tutorialGoalPoints: Int,
         financialGoal: String,
         minGoal: Double?,
         maxGoal: Double?,
-        underSpendingCap: Boolean,
-        inSpendingRange: Boolean
+        underCapUnlocked: Boolean,
+        inRangeUnlocked: Boolean
     ): List<Achievement> {
         val out = mutableListOf<Achievement>()
 
-        // --- Percentage-of-budget savings (generic, always present) ---
-        out += Achievement(
-            id = "save_10",
-            title = "Thrifty Spender",
-            description = "Keep 10% of your monthly budget unspent",
-            icon = "💰",
-            points = POINTS_SAVING_10_PERCENT,
-            unlocked = percentageSaved >= 10,
-            progress = (percentageSaved / 10).coerceIn(0.0, 1.0).toFloat(),
-            dateUnlocked = if (percentageSaved >= 10) currentDate() else null
-        )
+        // While gated, show a one-line hint inside the description rather
+        // than a separate empty card. Description is still clear.
+        val pendingHint = if (!haveEnoughData)
+            " — log more activity ($dayOfMonth/$MIN_DAYS_FOR_PROJECTION days)" else ""
 
-        out += Achievement(
-            id = "save_25",
-            title = "Smart Saver",
-            description = "Keep 25% of your monthly budget unspent",
-            icon = "💎",
-            points = POINTS_SAVING_25_PERCENT,
-            unlocked = percentageSaved >= 25,
-            progress = (percentageSaved / 25).coerceIn(0.0, 1.0).toFloat(),
-            dateUnlocked = if (percentageSaved >= 25) currentDate() else null
-        )
-
-        out += Achievement(
-            id = "save_50",
-            title = "Super Saver",
-            description = "Keep 50% of your monthly budget unspent",
-            icon = "👑",
-            points = POINTS_SAVING_50_PERCENT,
-            unlocked = percentageSaved >= 50,
-            progress = (percentageSaved / 50).coerceIn(0.0, 1.0).toFloat(),
-            dateUnlocked = if (percentageSaved >= 50) currentDate() else null
-        )
+        // --- % savings (projection-gated) ---
+        listOf(
+            Triple("save_10", "Thrifty Spender", 10),
+            Triple("save_25", "Smart Saver", 25),
+            Triple("save_50", "Super Saver", 50)
+        ).forEachIndexed { idx, (id, title, threshold) ->
+            val unlocked = haveEnoughData && projectedSavedPct >= threshold
+            // Progress reflects projection when available, current actual otherwise,
+            // so users see something move when they spend or don't spend.
+            val basePct = if (haveEnoughData) projectedSavedPct else currentSavedPct
+            val progress = (basePct / threshold).coerceIn(0.0, 1.0).toFloat()
+            val points = when (idx) {
+                0 -> POINTS_SAVING_10_PERCENT
+                1 -> POINTS_SAVING_25_PERCENT
+                else -> POINTS_SAVING_50_PERCENT
+            }
+            val icon = when (idx) { 0 -> "💰"; 1 -> "💎"; else -> "👑" }
+            out += Achievement(
+                id = id,
+                title = title,
+                description = "End the month with $threshold% of your budget unspent$pendingHint",
+                icon = icon,
+                points = points,
+                unlocked = unlocked,
+                progress = progress,
+                dateUnlocked = if (unlocked) currentDate() else null
+            )
+        }
 
         // --- Streaks ---
         out += Achievement(
             id = "streak_7",
             title = "Week Warrior",
-            description = "Stay under budget for 7 days",
+            description = "Stay under your daily budget on 7 days this month",
             icon = "🔥",
             points = POINTS_STREAK_7_DAYS,
             unlocked = daysUnderBudget >= 7,
             progress = (daysUnderBudget / 7.0).coerceIn(0.0, 1.0).toFloat(),
             dateUnlocked = if (daysUnderBudget >= 7) currentDate() else null
         )
-
         out += Achievement(
             id = "streak_30",
             title = "Monthly Master",
-            description = "Stay under budget for 30 days",
+            description = "Stay under your daily budget on 30 days this month",
             icon = "🌟",
             points = POINTS_STREAK_30_DAYS,
             unlocked = daysUnderBudget >= 30,
@@ -282,13 +291,12 @@ class GamificationManager(private val context: Context) {
             dateUnlocked = if (daysUnderBudget >= 30) currentDate() else null
         )
 
-        // --- Month-over-month reduction ---
+        // --- Reduction (vs previous month) ---
         val reductionProgress = when {
             reductionPoints >= POINTS_REDUCE_SPENDING_50 -> 1.0f
             reductionPoints >= POINTS_REDUCE_SPENDING_20 -> 0.5f
             else -> 0.0f
         }
-
         out += Achievement(
             id = "reduce_spending",
             title = "Budget Optimizer",
@@ -300,45 +308,43 @@ class GamificationManager(private val context: Context) {
             dateUnlocked = if (reductionPoints >= POINTS_REDUCE_SPENDING_20) currentDate() else null
         )
 
-        // --- Spending-cap achievement (only if user set maxGoal) ---
+        // --- Under Spending Cap (only when maxGoal set, projection-gated) ---
         if (maxGoal != null && maxGoal > 0) {
-            // Progress: how much of the cap is still "left"
+            val basis = if (haveEnoughData) projectedSpend else 0.0
+            // Progress = how much of the cap remains based on projection.
             val progress =
-                if (totalExpenses <= 0) 1.0
-                else (1.0 - (totalExpenses / maxGoal)).coerceIn(0.0, 1.0)
-
+                if (basis <= 0) 1.0
+                else (1.0 - (basis / maxGoal)).coerceIn(0.0, 1.0)
             out += Achievement(
                 id = "under_spending_cap",
                 title = "Under Spending Cap",
-                description = "Stay under R${"%.0f".format(maxGoal)} in spending this month",
+                description = "Project end-of-month spending under R${"%.0f".format(maxGoal)}$pendingHint",
                 icon = "🛡️",
                 points = POINTS_UNDER_SPENDING_CAP,
-                unlocked = underSpendingCap,
+                unlocked = underCapUnlocked,
                 progress = progress.toFloat(),
-                dateUnlocked = if (underSpendingCap) currentDate() else null
+                dateUnlocked = if (underCapUnlocked) currentDate() else null
             )
         }
 
-        // --- Sweet-spot achievement (only if user set BOTH goals) ---
+        // --- Sweet Spot (both goals set, projection-gated) ---
         if (minGoal != null && minGoal > 0 && maxGoal != null && maxGoal > 0 && minGoal < maxGoal) {
-            // Progress: how close totalExpenses is to landing inside the range.
-            // Outside the band (either above max or below min) returns < 1.0.
+            val basis = if (haveEnoughData) projectedSpend else 0.0
             val progress = when {
-                totalExpenses in minGoal..maxGoal -> 1.0
-                totalExpenses < minGoal && minGoal > 0 -> (totalExpenses / minGoal).coerceIn(0.0, 1.0)
-                totalExpenses > maxGoal && totalExpenses > 0 -> (maxGoal / totalExpenses).coerceIn(0.0, 1.0)
+                basis in minGoal..maxGoal -> 1.0
+                basis < minGoal && minGoal > 0 -> (basis / minGoal).coerceIn(0.0, 1.0)
+                basis > maxGoal && basis > 0 -> (maxGoal / basis).coerceIn(0.0, 1.0)
                 else -> 0.0
             }
-
             out += Achievement(
                 id = "in_spending_range",
                 title = "Spending Sweet Spot",
-                description = "Keep total spending between R${"%.0f".format(minGoal)} and R${"%.0f".format(maxGoal)}",
+                description = "Project end-of-month spending between R${"%.0f".format(minGoal)} and R${"%.0f".format(maxGoal)}$pendingHint",
                 icon = "🎯",
                 points = POINTS_IN_SPENDING_RANGE,
-                unlocked = inSpendingRange,
+                unlocked = inRangeUnlocked,
                 progress = progress.toFloat(),
-                dateUnlocked = if (inSpendingRange) currentDate() else null
+                dateUnlocked = if (inRangeUnlocked) currentDate() else null
             )
         }
 

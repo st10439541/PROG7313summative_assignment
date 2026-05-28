@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     activity_dashboard.xml
-    SPENDID — Main Dashboard (no bottom nav – handled by MainActivity)
+    SPENDID — Main Dashboard
 -->
+
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -24,7 +25,7 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Green Header with Greeting -->
+            <!-- Header -->
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -34,13 +35,14 @@
                 android:paddingEnd="24dp"
                 android:paddingBottom="40dp">
 
-                <!-- Top row with greeting and icons -->
+                <!-- Top Row -->
                 <LinearLayout
                     android:id="@+id/topRow"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
+                    android:baselineAligned="false"
                     android:gravity="center_vertical"
+                    android:orientation="horizontal"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent">
@@ -56,7 +58,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="@font/lato_regular"
-                            android:text="Good morning ✦"
+                            android:text="@string/dashboard_greeting_morning"
                             android:textColor="@color/white_15"
                             android:textSize="13sp" />
 
@@ -66,7 +68,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:fontFamily="@font/playfair_display_bold"
-                            android:text="User"
+                            android:text="@string/dashboard_user"
                             android:textColor="@color/white"
                             android:textSize="22sp" />
 
@@ -76,15 +78,17 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:fontFamily="@font/lato_regular"
-                            android:text="📅 March 2026"
+                            android:text="@string/dashboard_date"
                             android:textColor="@color/white_15"
                             android:textSize="12sp" />
 
                     </LinearLayout>
 
+                    <!-- Icons -->
                     <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:baselineAligned="false"
                         android:orientation="horizontal">
 
                         <TextView
@@ -92,8 +96,12 @@
                             android:layout_width="40dp"
                             android:layout_height="40dp"
                             android:background="@drawable/bg_icon_circle"
+                            android:clickable="true"
+                            android:contentDescription="@string/cd_notifications"
+                            android:focusable="true"
+                            android:foreground="?attr/selectableItemBackgroundBorderless"
                             android:gravity="center"
-                            android:text="🔔"
+                            android:text="@string/dashboard_notification_icon"
                             android:textSize="18sp" />
 
                         <TextView
@@ -102,15 +110,19 @@
                             android:layout_height="40dp"
                             android:layout_marginStart="8dp"
                             android:background="@drawable/bg_icon_circle"
+                            android:clickable="true"
+                            android:contentDescription="@string/cd_profile"
+                            android:focusable="true"
+                            android:foreground="?attr/selectableItemBackgroundBorderless"
                             android:gravity="center"
-                            android:text="🏅"
+                            android:text="@string/dashboard_badge_icon"
                             android:textSize="18sp" />
 
                     </LinearLayout>
 
                 </LinearLayout>
 
-                <!-- Spending Summary Card -->
+                <!-- Summary Card -->
                 <androidx.cardview.widget.CardView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -133,7 +145,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="@font/playfair_display_bold"
-                            android:text="R 0.00"
+                            android:text="@string/dashboard_spent_amount"
                             android:textColor="@color/bark"
                             android:textSize="36sp" />
 
@@ -142,11 +154,11 @@
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="12dp"
                             android:fontFamily="@font/lato_regular"
-                            android:text="spent this month"
+                            android:text="@string/dashboard_spent_this_month"
                             android:textColor="@color/brown_light"
                             android:textSize="12sp" />
 
-                        <!-- Progress Bar -->
+                        <!-- Progress -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -165,6 +177,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="6dp"
+                                android:baselineAligned="false"
                                 android:orientation="horizontal">
 
                                 <TextView
@@ -173,7 +186,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:fontFamily="@font/lato_regular"
-                                    android:text="Min R3,000"
+                                    android:text="@string/dashboard_min_goal"
                                     android:textColor="@color/brown_light"
                                     android:textSize="11sp" />
 
@@ -182,7 +195,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="@font/lato_bold"
-                                    android:text="0%"
+                                    android:text="@string/dashboard_max_goal_percentage"
                                     android:textColor="@color/honey"
                                     android:textSize="11sp" />
 
@@ -193,7 +206,7 @@
                                     android:layout_weight="1"
                                     android:fontFamily="@font/lato_regular"
                                     android:gravity="end"
-                                    android:text="Max R6,000"
+                                    android:text="@string/dashboard_max_goal"
                                     android:textColor="@color/brown_light"
                                     android:textSize="11sp" />
 
@@ -202,14 +215,16 @@
                         </LinearLayout>
 
                     </LinearLayout>
+
                 </androidx.cardview.widget.CardView>
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- Action Buttons -->
+            <!-- Buttons -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:baselineAligned="false"
                 android:orientation="horizontal"
                 android:paddingStart="24dp"
                 android:paddingTop="16dp"
@@ -222,7 +237,7 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="12dp"
                     android:layout_weight="1"
-                    android:text="🎯 Set Goals"
+                    android:text="@string/btn_set_goals"
                     app:strokeColor="@color/linen" />
 
                 <com.google.android.material.button.MaterialButton
@@ -231,28 +246,29 @@
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
-                    android:text="📊 View Report"
+                    android:text="@string/btn_view_report"
                     app:strokeColor="@color/linen" />
 
             </LinearLayout>
 
-            <!-- Recent Expenses Header -->
+            <!-- Recent Header -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="24dp"
                 android:paddingTop="20dp"
                 android:paddingEnd="24dp"
-                android:paddingBottom="8dp"
-                android:gravity="center_vertical">
+                android:paddingBottom="8dp">
 
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:fontFamily="@font/playfair_display_bold"
-                    android:text="Recent Expenses"
+                    android:text="@string/section_recent"
                     android:textColor="@color/bark"
                     android:textSize="16sp" />
 
@@ -261,13 +277,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/lato_bold"
-                    android:text="View all"
+                    android:text="@string/btn_view_all"
                     android:textColor="@color/forest"
                     android:textSize="13sp" />
 
             </LinearLayout>
 
-            <!-- Recent Expenses List Container -->
+            <!-- Expense Container -->
             <LinearLayout
                 android:id="@+id/recentExpensesContainer"
                 android:layout_width="match_parent"

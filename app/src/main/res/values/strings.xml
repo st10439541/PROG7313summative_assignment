@@ -75,4 +75,18 @@
     <!-- TODO: Remove or change this placeholder text -->
     <string name="hello_blank_fragment">Hello blank fragment</string>
 
+    <!-- Dashboard Extra Strings -->
+    <string name="dashboard_user">User</string>
+    <string name="dashboard_date">📅 March 2026</string>
+
+    <string name="dashboard_notification_icon">🔔</string>
+    <string name="dashboard_badge_icon">🏅</string>
+
+    <string name="dashboard_spent_amount">R 0.00</string>
+    <string name="dashboard_spent_this_month">spent this month</string>
+
+    <string name="dashboard_min_goal">Min R3,000</string>
+    <string name="dashboard_max_goal_percentage">0%%</string>
+    <string name="dashboard_max_goal">Max R6,000</string>
+
 </resources>

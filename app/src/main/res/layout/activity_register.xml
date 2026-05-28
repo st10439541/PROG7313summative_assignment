@@ -7,7 +7,7 @@
       ScrollView
         └── ConstraintLayout (full screen)
               ├── Header band  (green gradient + wave)
-              │     ├── Back button  (← Back to Login)
+              │     ├── Back button  (← Back to Log in)
               │     ├── Brand mark   "✦"
               │     ├── App name     "SPENDID"
               │     └── Tagline      "Spend beautifully"
@@ -28,8 +28,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/cream"
-    android:fillViewport="true"
-    tools:context=".ui.auth.RegisterActivity"> <!--fix this for login  -->
+    android:fillViewport="true" >
+
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
@@ -57,7 +57,7 @@
                 android:id="@+id/btnBack"
                 style="@style/Widget.Material3.Button.TextButton.Icon"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="48dp"
                 android:layout_marginBottom="14dp"
                 android:fontFamily="@font/lato_bold"
                 android:letterSpacing="0.04"

@@ -180,4 +180,20 @@ class UserPreferencesManager(context: Context) {
         if (userId == -1) return false
         return userRepo.getUserById(userId)?.tutorialCompleted ?: false
     }
+
+    // Quick win tracking
+    fun getLastExpenseDate(): Int = sharedPrefs.getInt("last_expense_date", 0)
+    fun setLastExpenseDate(dayOfYear: Int) {
+        sharedPrefs.edit().putInt("last_expense_date", dayOfYear).apply()
+    }
+
+    fun getNoSpendDaysCount(): Int = sharedPrefs.getInt("no_spend_days_count", 0)
+    fun setNoSpendDaysCount(count: Int) {
+        sharedPrefs.edit().putInt("no_spend_days_count", count).apply()
+    }
+
+    fun getLastWeeklyReviewDate(): Int = sharedPrefs.getInt("last_weekly_review", 0)
+    fun setLastWeeklyReviewDate(weekOfYear: Int) {
+        sharedPrefs.edit().putInt("last_weekly_review", weekOfYear).apply()
+    }
 }

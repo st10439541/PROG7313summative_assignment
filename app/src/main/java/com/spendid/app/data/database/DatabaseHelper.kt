@@ -65,6 +65,15 @@ class DatabaseHelper private constructor(context: Context) :
                 INSTANCE ?: DatabaseHelper(context.applicationContext).also { INSTANCE = it }
             }
         }
+
+        // Points history table
+        const val TABLE_POINTS_HISTORY = "points_history"
+        const val COL_USER_ID = "userId"
+        const val COL_POINTS_EARNED = "pointsEarned"
+        const val COL_TIER = "tier"
+        const val COL_MONTH = "month"
+        const val COL_YEAR = "year"
+        const val COL_DATE_EARNED = "dateEarned"
     }
 
     override fun onOpen(db: SQLiteDatabase) {

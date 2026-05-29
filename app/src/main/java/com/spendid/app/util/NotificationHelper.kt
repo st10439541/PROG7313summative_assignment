@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.annotation.SuppressLint
 import android.media.RingtoneManager
 import android.os.Build
 import android.util.Log
@@ -46,7 +47,7 @@ class NotificationHelper(private val context: Context) {
     init {
         createNotificationChannels()
     }
-
+    @SuppressLint("MissingPermission")
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val budgetChannel = NotificationChannel(
@@ -73,7 +74,7 @@ class NotificationHelper(private val context: Context) {
             nm.createNotificationChannels(listOf(budgetChannel, reminderChannel, achievementChannel))
         }
     }
-
+    @SuppressLint("MissingPermission")
     private fun hasNotificationPermission(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
@@ -81,6 +82,7 @@ class NotificationHelper(private val context: Context) {
             ) == PackageManager.PERMISSION_GRANTED
         } else true
 
+    @SuppressLint("MissingPermission")
     @RequiresPermission(Manifest.permission.POST_NOTIFICATIONS)
     private fun safeNotify(id: Int, notification: android.app.Notification) {
 
@@ -101,7 +103,7 @@ class NotificationHelper(private val context: Context) {
             Log.e("NotificationHelper", "SecurityException sending notification $id", e)
         }
     }
-
+    @SuppressLint("MissingPermission")
     private fun contentIntentTo(target: String): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -117,6 +119,7 @@ class NotificationHelper(private val context: Context) {
      * @param spentAmount  total spent this month
      * @param capAmount    the user's spending target (maxGoal, or salary if unset)
      */
+    @SuppressLint("MissingPermission")
     fun sendBudgetWarningNotification(percentageUsed: Int, spentAmount: Double, capAmount: Double) {
         if (!userPrefs.areBudgetAlertsEnabled() || !hasNotificationPermission()) return
         val messages = getPersonalizedMessages()
@@ -144,6 +147,7 @@ class NotificationHelper(private val context: Context) {
     /**
      * @param capAmount the user's spending target (maxGoal, or salary if unset)
      */
+    @SuppressLint("MissingPermission")
     fun sendBudgetExceededNotification(spentAmount: Double, capAmount: Double) {
         if (!userPrefs.areBudgetAlertsEnabled() || !hasNotificationPermission()) return
         val messages = getPersonalizedMessages()
@@ -170,6 +174,7 @@ class NotificationHelper(private val context: Context) {
         safeNotify(NOTIFICATION_BUDGET_EXCEEDED, notification)
     }
 
+    @SuppressLint("MissingPermission")
     fun sendDailyReminderNotification() {
         if (!userPrefs.isDailyReminderEnabled() || !hasNotificationPermission()) return
         val messages = getPersonalizedMessages()
@@ -189,6 +194,7 @@ class NotificationHelper(private val context: Context) {
         safeNotify(NOTIFICATION_DAILY_REMINDER, notification)
     }
 
+    @SuppressLint("MissingPermission")
     fun sendSavingAchievementNotification(daysUnderBudget: Int) {
         if (!userPrefs.areBadgeNotificationsEnabled() || !hasNotificationPermission()) return
         val messages = getPersonalizedMessages()
@@ -212,6 +218,7 @@ class NotificationHelper(private val context: Context) {
     /**
      * @param percentageRemaining percent of the spending TARGET still available
      */
+    @SuppressLint("MissingPermission")
     fun sendUnderBudgetEncouragement(percentageRemaining: Double) {
         if (!userPrefs.areBadgeNotificationsEnabled() || !hasNotificationPermission()) return
         val messages = getPersonalizedMessages()

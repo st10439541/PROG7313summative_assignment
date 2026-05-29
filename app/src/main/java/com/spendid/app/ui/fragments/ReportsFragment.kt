@@ -180,7 +180,12 @@ class ReportsFragment : Fragment() {
 
     private fun loadIncomeVsExpenses() {
         lifecycleScope.launch {
-            data class IncomeExpenseSnapshot(val income: Double, val expenses: Double)
+            data class IncomeExpenseSnapshot(
+                val income: Double,
+                val expenses: Double,
+                val minGoal: Double?,
+                val maxGoal: Double?
+            )
 
             val snapshot = withContext(Dispatchers.IO) {
                 val expenses = expenseRepository.getAllExpenses()
@@ -190,27 +195,53 @@ class ReportsFragment : Fragment() {
                 val totalExpenses = filteredExpenses.sumOf { it.amount }
                 val currentBudget = budgetRepository.getCurrentBudget()
                 val totalIncome = currentBudget?.amount ?: 0.0
-                IncomeExpenseSnapshot(totalIncome, totalExpenses)
+                val minGoal = currentBudget?.minGoal
+                val maxGoal = currentBudget?.maxGoal
+                IncomeExpenseSnapshot(totalIncome, totalExpenses, minGoal, maxGoal)
             }
 
             if (!isAdded || view == null) return@launch
 
-            setupBarChart(snapshot.income, snapshot.expenses)
-            addIncomeExpenseSummary(snapshot.income, snapshot.expenses)
+            setupBarChart(snapshot.income, snapshot.expenses, snapshot.minGoal, snapshot.maxGoal)
+            addIncomeExpenseSummary(snapshot.income, snapshot.expenses, snapshot.minGoal, snapshot.maxGoal)
         }
     }
 
-    private fun setupBarChart(income: Double, expenses: Double) {
+    private fun setupBarChart(income: Double, expenses: Double, minGoal: Double?, maxGoal: Double?) {
         val entries = ArrayList<BarEntry>()
         entries.add(BarEntry(0f, income.toFloat()))
         entries.add(BarEntry(1f, expenses.toFloat()))
 
+        // Track the index for goals
+        var nextIndex = 2
+
+        // Add min goal if it exists and is > 0
+        if (minGoal != null && minGoal > 0) {
+            entries.add(BarEntry(nextIndex.toFloat(), minGoal.toFloat()))
+            nextIndex++
+        }
+
+        // Add max goal if it exists and is > 0
+        if (maxGoal != null && maxGoal > 0) {
+            entries.add(BarEntry(nextIndex.toFloat(), maxGoal.toFloat()))
+        }
+
         val dataSet = BarDataSet(entries, "Amount (R)")
 
-        dataSet.setColors(
-            ContextCompat.getColor(requireContext(), R.color.forest),
-            ContextCompat.getColor(requireContext(), R.color.terracotta)
+        // Set colors for each bar
+        val colors = mutableListOf(
+            ContextCompat.getColor(requireContext(), R.color.forest),      // Income
+            ContextCompat.getColor(requireContext(), R.color.terracotta)   // Expenses
         )
+
+        if (minGoal != null && minGoal > 0) {
+            colors.add(ContextCompat.getColor(requireContext(), R.color.bark))  // Min Goal
+        }
+        if (maxGoal != null && maxGoal > 0) {
+            colors.add(ContextCompat.getColor(requireContext(), R.color.brown_light))  // Max Goal
+        }
+
+        dataSet.setColors(colors)
 
         dataSet.valueTextSize = 12f
         dataSet.valueTextColor = ContextCompat.getColor(requireContext(), R.color.bark)
@@ -225,16 +256,23 @@ class ReportsFragment : Fragment() {
 
         chartIncomeExpense.data = barData
         chartIncomeExpense.description.isEnabled = false
-        chartIncomeExpense.legend.isEnabled = true
+        chartIncomeExpense.legend.isEnabled = false // We'll use our custom legend
         chartIncomeExpense.setFitBars(true)
 
         val xAxis = chartIncomeExpense.xAxis
         xAxis.position = XAxis.XAxisPosition.BOTTOM
         xAxis.setDrawGridLines(false)
         xAxis.granularity = 1f
-        xAxis.valueFormatter = IndexAxisValueFormatter(arrayOf("Income", "Expenses"))
-        xAxis.textSize = 12f
+
+        // Build x-axis labels based on what data is available
+        val labels = mutableListOf("Income", "Expenses")
+        if (minGoal != null && minGoal > 0) labels.add("Min Goal")
+        if (maxGoal != null && maxGoal > 0) labels.add("Max Goal")
+
+        xAxis.valueFormatter = IndexAxisValueFormatter(labels)
+        xAxis.textSize = 11f
         xAxis.textColor = ContextCompat.getColor(requireContext(), R.color.brown_light)
+        xAxis.labelRotationAngle = if (labels.size > 3) 15f else 0f
 
         chartIncomeExpense.axisLeft.setDrawGridLines(true)
         chartIncomeExpense.axisLeft.textSize = 10f
@@ -243,18 +281,91 @@ class ReportsFragment : Fragment() {
 
         chartIncomeExpense.animateY(1000)
         chartIncomeExpense.invalidate()
+
+        // Update the legend
+        updateLegend(minGoal, maxGoal)
     }
 
-    private fun addIncomeExpenseSummary(income: Double, expenses: Double) {
+    private fun addIncomeExpenseSummary(income: Double, expenses: Double, minGoal: Double?, maxGoal: Double?) {
         val difference = income - expenses
         val differenceColor = if (difference >= 0) R.color.forest else R.color.red
         val differenceText = if (difference >= 0) "Surplus" else "Deficit"
 
         val summaryView = view?.findViewById<TextView>(R.id.tvIncomeExpenseSummary)
         if (summaryView != null) {
-            summaryView.text = "$differenceText: R ${String.format("%.2f", Math.abs(difference))}"
+            var summaryText = "$differenceText: R ${String.format("%.2f", Math.abs(difference))}"
+
+            // Add goal information if available
+            if (minGoal != null && minGoal > 0 && maxGoal != null && maxGoal > 0) {
+                summaryText += "\n🎯 Spending Range: R${String.format("%.0f", minGoal)} - R${String.format("%.0f", maxGoal)}"
+                // Show if expenses are within range
+                when {
+                    expenses in minGoal..maxGoal -> summaryText += "\n✓ On target! You're within your spending range."
+                    expenses < minGoal -> {
+                        val underBy = minGoal - expenses
+                        summaryText += "\n⬇ Below minimum goal by R${String.format("%.0f", underBy)}"
+                    }
+                    expenses > maxGoal -> {
+                        val overBy = expenses - maxGoal
+                        summaryText += "\n⬆ Exceeded maximum goal by R${String.format("%.0f", overBy)}"
+                    }
+                }
+            } else if (maxGoal != null && maxGoal > 0) {
+                summaryText += "\n🎯 Max Goal: R${String.format("%.0f", maxGoal)}"
+                if (expenses > maxGoal) {
+                    summaryText += "\n⚠️ Exceeded by R${String.format("%.0f", expenses - maxGoal)}"
+                } else {
+                    summaryText += "\n✓ Under cap by R${String.format("%.0f", maxGoal - expenses)}"
+                }
+            } else if (minGoal != null && minGoal > 0) {
+                summaryText += "\n🎯 Min Goal: R${String.format("%.0f", minGoal)}"
+                if (expenses < minGoal) {
+                    summaryText += "\n✓ Below target by R${String.format("%.0f", minGoal - expenses)}"
+                } else {
+                    summaryText += "\n⚠️ Above min goal by R${String.format("%.0f", expenses - minGoal)}"
+                }
+            }
+
+            summaryView.text = summaryText
             summaryView.setTextColor(ContextCompat.getColor(requireContext(), differenceColor))
+            summaryView.textSize = 14f
         }
+    }
+
+    private fun updateLegend(minGoal: Double?, maxGoal: Double?) {
+        val legendContainer = view?.findViewById<LinearLayout>(R.id.legendContainer) ?: return
+
+        // Clear existing legend items
+        legendContainer.removeAllViews()
+
+        // Add Income legend
+        legendContainer.addView(createLegendItem(R.drawable.bg_dot_green, "Income (Budget)"))
+
+        // Add Expenses legend
+        legendContainer.addView(createLegendItem(R.drawable.bg_dot_orange, "Expenses"))
+
+        // Add Min Goal legend if present
+        if (minGoal != null && minGoal > 0) {
+            legendContainer.addView(createLegendItem(R.drawable.bg_dot_brown, "Min Goal"))
+        }
+
+        // Add Max Goal legend if present
+        if (maxGoal != null && maxGoal > 0) {
+            legendContainer.addView(createLegendItem(R.drawable.bg_dot_tan, "Max Goal"))
+        }
+    }
+
+    private fun createLegendItem(dotDrawableRes: Int, label: String): View {
+        val inflater = LayoutInflater.from(context)
+        val view = inflater.inflate(R.layout.item_legend, null, false)
+
+        val colorView = view.findViewById<View>(R.id.legendColor)
+        val textView = view.findViewById<TextView>(R.id.legendText)
+
+        colorView?.setBackgroundResource(dotDrawableRes)
+        textView?.text = label
+
+        return view
     }
 
     private fun updateCategoryBreakdown(categories: List<CategorySpending>) {

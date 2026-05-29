@@ -83,7 +83,7 @@ class NotificationHelper(private val context: Context) {
 
     @RequiresPermission(Manifest.permission.POST_NOTIFICATIONS)
     private fun safeNotify(id: Int, notification: android.app.Notification) {
-        // Check for POST_NOTIFICATIONS permission on Android 13+
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(
                     context,

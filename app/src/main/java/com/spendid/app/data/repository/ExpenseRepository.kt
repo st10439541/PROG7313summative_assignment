@@ -5,6 +5,7 @@ import android.content.Context
 import com.spendid.app.data.database.DatabaseHelper
 import com.spendid.app.data.model.Expense
 import com.spendid.app.data.sync.FirebaseSyncManager
+import com.spendid.app.util.ReceiptImageStore
 
 class ExpenseRepository(
     private val dbHelper: DatabaseHelper,
@@ -92,8 +93,55 @@ class ExpenseRepository(
         return list
     }
 
+    /**
+     * NEW: Get only recent expenses (efficient for HomeFragment)
+     * Prevents loading all 10,000+ expenses just to show 5.
+     */
+    fun getRecentExpenses(limit: Int): List<Expense> {
+        val list = mutableListOf<Expense>()
+        val db = dbHelper.readableDatabase
+
+        val cursor = db.rawQuery(
+            "SELECT * FROM ${DatabaseHelper.TABLE_EXPENSES} ORDER BY ${DatabaseHelper.COL_EXPENSE_ID} DESC LIMIT ?",
+            arrayOf(limit.toString())
+        )
+
+        while (cursor.moveToNext()) {
+            val expense = Expense(
+                id = cursor.getInt(
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_EXPENSE_ID)
+                ),
+                amount = cursor.getDouble(
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_AMOUNT)
+                ),
+                description = cursor.getString(
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_DESCRIPTION)
+                ),
+                categoryId = cursor.getInt(
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_EXPENSE_CATEGORY_ID)
+                ),
+                date = cursor.getString(
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_DATE)
+                ),
+                time = cursor.getString(
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_START_TIME)
+                ),
+                imageUri = cursor.getString(
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_IMAGE_URI)
+                )
+            )
+            list.add(expense)
+        }
+
+        cursor.close()
+        return list
+    }
+
     fun deleteExpense(id: Int): Int {
         val db = dbHelper.writableDatabase
+
+        // First, get the expense to retrieve imageUri for cleanup
+        val expense = getExpenseById(id)
 
         val result = db.delete(
             DatabaseHelper.TABLE_EXPENSES,
@@ -101,12 +149,35 @@ class ExpenseRepository(
             arrayOf(id.toString())
         )
 
-        // Remove from Firebase after successful local delete
+        // FIXED: Delete the receipt image file if it exists (prevent orphaned files)
         if (result > 0) {
+            expense?.imageUri?.let { ReceiptImageStore.deleteImage(it) }
             sync?.deleteExpense(id)
         }
 
         return result
+    }
+
+    fun getExpenseById(id: Int): Expense? {
+        val db = dbHelper.readableDatabase
+        val cursor = db.rawQuery(
+            "SELECT * FROM ${DatabaseHelper.TABLE_EXPENSES} WHERE ${DatabaseHelper.COL_EXPENSE_ID} = ?",
+            arrayOf(id.toString())
+        )
+
+        return cursor.use {
+            if (it.moveToFirst()) {
+                Expense(
+                    id = it.getInt(it.getColumnIndexOrThrow(DatabaseHelper.COL_EXPENSE_ID)),
+                    amount = it.getDouble(it.getColumnIndexOrThrow(DatabaseHelper.COL_AMOUNT)),
+                    description = it.getString(it.getColumnIndexOrThrow(DatabaseHelper.COL_DESCRIPTION)),
+                    categoryId = it.getInt(it.getColumnIndexOrThrow(DatabaseHelper.COL_EXPENSE_CATEGORY_ID)),
+                    date = it.getString(it.getColumnIndexOrThrow(DatabaseHelper.COL_DATE)),
+                    time = it.getString(it.getColumnIndexOrThrow(DatabaseHelper.COL_START_TIME)),
+                    imageUri = it.getString(it.getColumnIndexOrThrow(DatabaseHelper.COL_IMAGE_URI))
+                )
+            } else null
+        }
     }
 
     fun getTotalExpensesForMonth(month: Int, year: Int): Double {
@@ -161,5 +232,30 @@ class ExpenseRepository(
         while (cursor.moveToNext()) daysUnder++
         cursor.close()
         return daysUnder
+    }
+
+    /**
+     * NEW: Get all referenced receipt paths for orphan cleanup
+     */
+    fun getAllReceiptPaths(): Set<String> {
+        val db = dbHelper.readableDatabase
+        val paths = mutableSetOf<String>()
+
+        val cursor = db.rawQuery(
+            "SELECT ${DatabaseHelper.COL_IMAGE_URI} FROM ${DatabaseHelper.TABLE_EXPENSES} WHERE ${DatabaseHelper.COL_IMAGE_URI} IS NOT NULL",
+            null
+        )
+
+        cursor.use {
+            while (it.moveToNext()) {
+                it.getString(0)?.let { path ->
+                    if (path.startsWith("/")) {
+                        paths.add(path)
+                    }
+                }
+            }
+        }
+
+        return paths
     }
 }

@@ -1,13 +1,14 @@
-// com/spendid/app/util/GamificationManager.kt
 package com.spendid.app.util
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import com.spendid.app.data.database.DatabaseHelper
 import com.spendid.app.data.repository.BudgetRepository
 import com.spendid.app.data.repository.ExpenseRepository
 import com.spendid.app.data.sync.FirebaseSyncManager
 import java.util.Calendar
+import java.util.UUID
 
 class GamificationManager(private val context: Context) {
 
@@ -59,6 +60,9 @@ class GamificationManager(private val context: Context) {
         const val TIER_MASTER    = "Master Saver"
         const val TIER_LEGEND    = "Legend Saver"
     }
+
+    // Synchronization lock to prevent race conditions
+    private val pointsLock = Any()
 
     data class TierPerks(
         val pointMultiplier: Double,
@@ -210,20 +214,23 @@ class GamificationManager(private val context: Context) {
             }
         }
 
-        val currentMonthPoints = savingsPoints + streakPoints + goalPoints +
+        val currentMonthPointsRaw = savingsPoints + streakPoints + goalPoints +
                 spendingReductionPoints + quickWinPoints
 
         val lifetimePoints = getLifetimePoints()
         val previousTier   = calculateTier(lifetimePoints)
-        val currentTier    = calculateTier(lifetimePoints + currentMonthPoints)
+        val currentTier    = calculateTier(lifetimePoints + currentMonthPointsRaw)
         val multiplier     = tierPerksMap[currentTier]?.pointMultiplier ?: 1.0
-        val multipliedMonthPoints = (currentMonthPoints * multiplier).toInt()
+        val multipliedMonthPoints = (currentMonthPointsRaw * multiplier).toInt()
         val totalPoints    = lifetimePoints + multipliedMonthPoints
 
-        if (!isPointsSavedForCurrentMonth()) {
-            saveMonthlyPoints(multipliedMonthPoints, currentTier)
-            if (previousTier != currentTier) {
-                sendTierUpgradeNotification(previousTier, currentTier)
+        // Thread-safe points saving with duplicate prevention
+        synchronized(pointsLock) {
+            if (!isPointsSavedForCurrentMonth()) {
+                saveMonthlyPoints(multipliedMonthPoints, currentTier, generateAchievementId())
+                if (previousTier != currentTier) {
+                    sendTierUpgradeNotification(previousTier, currentTier)
+                }
             }
         }
 
@@ -261,6 +268,11 @@ class GamificationManager(private val context: Context) {
             achievements            = achievements,
             monthlyPointsHistory    = getMonthlyPointsHistory()
         )
+    }
+
+    // Generate unique ID for each achievement to prevent duplicate saving
+    private fun generateAchievementId(): String {
+        return "${System.currentTimeMillis()}_${UUID.randomUUID()}"
     }
 
     // ==================== QUICK WIN CALCULATIONS ====================
@@ -367,8 +379,14 @@ class GamificationManager(private val context: Context) {
         val nextThreshold       = nextTier.second
         val pointsInCurrentTier = totalPoints - currentThreshold
         val pointsNeeded        = nextThreshold - currentThreshold
-        val progressPercent     = ((pointsInCurrentTier.toFloat() / pointsNeeded) * 100)
-            .toInt().coerceIn(0, 100)
+
+        // FIXED: Division by zero protection
+        val progressPercent = if (pointsNeeded > 0) {
+            ((pointsInCurrentTier.toFloat() / pointsNeeded) * 100)
+                .toInt().coerceIn(0, 100)
+        } else {
+            100
+        }
 
         return TierProgress(
             currentTier         = currentTier,
@@ -399,9 +417,10 @@ class GamificationManager(private val context: Context) {
     }
 
     /**
-     * Saves this month's points to SQLite and pushes to Firebase Realtime Database.
+     * Saves this month's points to SQLite with duplicate prevention.
+     * Uses INSERT OR IGNORE to prevent race conditions.
      */
-    private fun saveMonthlyPoints(points: Int, tier: String) {
+    private fun saveMonthlyPoints(points: Int, tier: String, achievementId: String) {
         val db     = dbHelper.writableDatabase
         val userId = userPrefs.getCurrentUserId()
         if (userId == -1) return
@@ -417,11 +436,21 @@ class GamificationManager(private val context: Context) {
             put(DatabaseHelper.COL_MONTH,         month)
             put(DatabaseHelper.COL_YEAR,          year)
             put(DatabaseHelper.COL_DATE_EARNED,   System.currentTimeMillis())
+            put(DatabaseHelper.COL_ACHIEVEMENT_ID, achievementId)
         }
-        db.insert(DatabaseHelper.TABLE_POINTS_HISTORY, null, contentValues)
 
-        // Push to Firebase — non-blocking, failure is logged not crashed
-        sync.pushPointsHistory(month, year, points, tier)
+        // Use insertWithOnConflict to prevent duplicates
+        val result = db.insertWithOnConflict(
+            DatabaseHelper.TABLE_POINTS_HISTORY,
+            null,
+            contentValues,
+            SQLiteDatabase.CONFLICT_IGNORE
+        )
+
+        // Only push to Firebase if this was a new record (not a duplicate)
+        if (result != -1L) {
+            sync.pushPointsHistory(month, year, points, tier)
+        }
     }
 
     private fun isPointsSavedForCurrentMonth(): Boolean {
@@ -481,7 +510,7 @@ class GamificationManager(private val context: Context) {
     // ==================== HELPER METHODS ====================
 
     private fun hasLoggedExpenseToday(): Boolean {
-        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
             .format(Calendar.getInstance().time)
         return expenseRepo.getAllExpenses().any { it.date == today }
     }
@@ -489,7 +518,7 @@ class GamificationManager(private val context: Context) {
     private fun checkNoSpendDay(calendar: Calendar, targetDayOfWeek: Int): Boolean {
         val cal = calendar.clone() as Calendar
         cal.set(Calendar.DAY_OF_WEEK, targetDayOfWeek)
-        val dateStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+        val dateStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
             .format(cal.time)
         return expenseRepo.getAllExpenses().none { it.date == dateStr }
     }

@@ -42,6 +42,8 @@ class HomeFragment : Fragment() {
     private lateinit var userPrefs: UserPreferencesManager
 
     companion object {
+        private const val RECENT_EXPENSES_LIMIT = 5  // Only load what we need
+
         fun newInstance(username: String): HomeFragment {
             val fragment = HomeFragment()
             fragment.arguments = Bundle().apply { putString("USERNAME", username) }
@@ -57,6 +59,16 @@ class HomeFragment : Fragment() {
         budgetRepository = BudgetRepository(dbHelper, context)
         categoryRepository = CategoryRepository(dbHelper, context)
         userPrefs = UserPreferencesManager(context)
+
+        // Optional: Clean up orphaned receipt images on app launch
+        cleanupOrphanedReceipts()
+    }
+
+    private fun cleanupOrphanedReceipts() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val referencedPaths = expenseRepository.getAllReceiptPaths()
+            ReceiptImageStore.cleanupOrphanedImages(requireContext(), referencedPaths)
+        }
     }
 
     override fun onCreateView(
@@ -112,10 +124,11 @@ class HomeFragment : Fragment() {
         view?.findViewById<TextView>(R.id.userName)?.text = userPrefs.getDisplayName()
     }
 
+
     private fun loadRecentExpenses() {
         lifecycleScope.launch {
             val recentExpenses = withContext(Dispatchers.IO) {
-                expenseRepository.getAllExpenses().take(5)
+                expenseRepository.getRecentExpenses(RECENT_EXPENSES_LIMIT)
             }
             if (!isAdded || view == null) return@launch
 
@@ -171,7 +184,7 @@ class HomeFragment : Fragment() {
     }
 
     private fun formatDate(dateString: String): String = try {
-        val inputFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val inputFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)  // FIXED: Use US locale for DB format
         val outputFormat = SimpleDateFormat("MMM dd", Locale.getDefault())
         inputFormat.parse(dateString)?.let { outputFormat.format(it) } ?: dateString
     } catch (e: Exception) { dateString }

@@ -48,6 +48,10 @@ class ReportsFragment : Fragment() {
     private var currentEndDate: String = ""
     private var currentPeriodType: String = "monthly"
 
+    // FIXED: Use US locale for database date format
+    private val dbDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private val displayDateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -111,27 +115,27 @@ class ReportsFragment : Fragment() {
     private fun loadMonthly() {
         val calendar = Calendar.getInstance()
         calendar.set(Calendar.DAY_OF_MONTH, 1)
-        currentStartDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(calendar.time)
+        currentStartDate = dbDateFormat.format(calendar.time)
         calendar.set(Calendar.DAY_OF_MONTH, calendar.getActualMaximum(Calendar.DAY_OF_MONTH))
-        currentEndDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(calendar.time)
+        currentEndDate = dbDateFormat.format(calendar.time)
         loadReportData()
     }
 
     private fun loadWeekly() {
         val calendar = Calendar.getInstance()
         calendar.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-        currentStartDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(calendar.time)
+        currentStartDate = dbDateFormat.format(calendar.time)
         calendar.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
-        currentEndDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(calendar.time)
+        currentEndDate = dbDateFormat.format(calendar.time)
         loadReportData()
     }
 
     private fun loadYearly() {
         val calendar = Calendar.getInstance()
         calendar.set(Calendar.DAY_OF_YEAR, 1)
-        currentStartDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(calendar.time)
+        currentStartDate = dbDateFormat.format(calendar.time)
         calendar.set(Calendar.DAY_OF_YEAR, calendar.getActualMaximum(Calendar.DAY_OF_YEAR))
-        currentEndDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(calendar.time)
+        currentEndDate = dbDateFormat.format(calendar.time)
         loadReportData()
     }
 

@@ -61,6 +61,12 @@ class AddExpenseActivity : AppCompatActivity() {
     private val categoryRepository by lazy { CategoryRepository(DatabaseHelper.getInstance(this), this) }
     private var categories: List<Category> = listOf()
 
+    // FIXED: Use US locale for database storage format
+    private val dbDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private val dbTimeFormat = SimpleDateFormat("hh:mm a", Locale.US)
+    private val displayDateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+    private val displayTimeFormat = SimpleDateFormat("hh:mm a", Locale.getDefault())
+
     private val galleryLauncher =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
             uri?.let {
@@ -217,9 +223,10 @@ class AddExpenseActivity : AppCompatActivity() {
 
     private fun setDefaultDateTime() {
         val calendar = Calendar.getInstance()
-        selectedDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(calendar.time)
-        selectedTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(calendar.time)
-        btnDate.text = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(calendar.time)
+        // FIXED: Use US locale for database storage
+        selectedDate = dbDateFormat.format(calendar.time)
+        selectedTime = dbTimeFormat.format(calendar.time)
+        btnDate.text = displayDateFormat.format(calendar.time)
         btnTime.text = selectedTime
     }
 
@@ -227,9 +234,9 @@ class AddExpenseActivity : AppCompatActivity() {
         btnDate.setOnClickListener {
             val c = Calendar.getInstance()
             DatePickerDialog(this, { _, year, month, day ->
-                selectedDate = String.format(Locale.US, "%d-%02d-%02d", year, month + 1, day)
                 val cal = Calendar.getInstance().apply { set(year, month, day) }
-                btnDate.text = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(cal.time)
+                selectedDate = dbDateFormat.format(cal.time)
+                btnDate.text = displayDateFormat.format(cal.time)
             }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
         }
     }
@@ -238,10 +245,9 @@ class AddExpenseActivity : AppCompatActivity() {
         btnTime.setOnClickListener {
             val c = Calendar.getInstance()
             TimePickerDialog(this, { _, hour, minute ->
-                val amPm = if (hour < 12) "AM" else "PM"
-                val h = if (hour % 12 == 0) 12 else hour % 12
-                selectedTime = String.format(Locale.US, "%02d:%02d %s", h, minute, amPm)
-                btnTime.text = selectedTime
+                val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute) }
+                selectedTime = dbTimeFormat.format(cal.time)
+                btnTime.text = displayTimeFormat.format(cal.time)
             }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), false).show()
         }
     }

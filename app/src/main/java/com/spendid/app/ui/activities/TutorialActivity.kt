@@ -5,7 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.util.Log // IMPORT ADDED
+import android.util.Log
 import android.view.View
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,7 +24,7 @@ import com.spendid.app.ui.fragments.tutorial.Step3Fragment
 import com.spendid.app.ui.fragments.tutorial.Step4Fragment
 import com.spendid.app.ui.adapters.TutorialPagerAdapter
 import com.spendid.app.data.repository.UserRepository
-import com.spendid.app.data.sync.FirebaseSyncManager // IMPORT ADDED
+import com.spendid.app.data.sync.FirebaseSyncManager
 import com.spendid.app.util.NotificationScheduler
 import com.spendid.app.util.UserPreferencesManager
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +50,11 @@ class TutorialActivity : AppCompatActivity() {
 
     private val userRepository by lazy { UserRepository(DatabaseHelper.getInstance(this)) }
     private val budgetRepository by lazy { BudgetRepository(DatabaseHelper.getInstance(this), this) }
+
+    /**
+     * FIXED: Prevents double-submission race condition
+     */
+    private var isProcessing = false
 
     /**
      * Snapshot of what the user picked across the four tutorial steps.
@@ -79,6 +84,7 @@ class TutorialActivity : AppCompatActivity() {
     ) { _ ->
         pendingChoices?.let { saveAndNavigate(it) }
         pendingChoices = null
+        isProcessing = false  // FIXED: Reset processing flag
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -147,6 +153,13 @@ class TutorialActivity : AppCompatActivity() {
     }
 
     private fun completeTutorial() {
+        //Prevent double-submission race condition
+        if (isProcessing) {
+            Log.w("TutorialActivity", "Already processing tutorial completion, ignoring duplicate call")
+            return
+        }
+        isProcessing = true
+
         // Snapshot what the user picked from every step
         val step1 = supportFragmentManager.findFragmentByTag("f0") as? Step1Fragment
         val step2 = supportFragmentManager.findFragmentByTag("f1") as? Step2Fragment
@@ -225,9 +238,7 @@ class TutorialActivity : AppCompatActivity() {
                 NotificationScheduler.scheduleDailyReminder(this@TutorialActivity)
             }
 
-            // ==========================================================
-            // FIX ADDED: SYNC RECENTLY CONFIRMED TUTORIAL DATA TO FIREBASE
-            // ==========================================================
+            // Sync tutorial data to Firebase
             try {
                 FirebaseSyncManager(this@TutorialActivity)
                     .pushUserProfile(
@@ -237,7 +248,7 @@ class TutorialActivity : AppCompatActivity() {
                         budgetAlerts = choices.budgetAlerts,
                         dailyReminder = choices.dailyReminder,
                         badgeNotifications = choices.badgeNotifications,
-                        tutorialCompleted = true // Switched to true!
+                        tutorialCompleted = true
                     )
             } catch (e: Exception) {
                 Log.e("FirebaseSync", "Failed to sync tutorial properties to cloud profile node", e)

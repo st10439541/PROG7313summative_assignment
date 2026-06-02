@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "788577644545",
+    "firebase_url": "https://spendid-48319-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "spendid-48319",
+    "storage_bucket": "spendid-48319.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:788577644545:android:406cd9994e6a5f561a5000",
+        "android_client_info": {
+          "package_name": "com.spendid.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCg8DHGCH0lelM-k4KtX6zK5y9FUKxE8qs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log // IMPORT ADDED
 import android.view.View
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,7 @@ import com.spendid.app.ui.fragments.tutorial.Step3Fragment
 import com.spendid.app.ui.fragments.tutorial.Step4Fragment
 import com.spendid.app.ui.adapters.TutorialPagerAdapter
 import com.spendid.app.data.repository.UserRepository
+import com.spendid.app.data.sync.FirebaseSyncManager // IMPORT ADDED
 import com.spendid.app.util.NotificationScheduler
 import com.spendid.app.util.UserPreferencesManager
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +49,7 @@ class TutorialActivity : AppCompatActivity() {
     private var username: String = ""
 
     private val userRepository by lazy { UserRepository(DatabaseHelper.getInstance(this)) }
-    private val budgetRepository by lazy { BudgetRepository(DatabaseHelper.getInstance(this)) }
+    private val budgetRepository by lazy { BudgetRepository(DatabaseHelper.getInstance(this), this) }
 
     /**
      * Snapshot of what the user picked across the four tutorial steps.
@@ -200,9 +202,6 @@ class TutorialActivity : AppCompatActivity() {
                     userRepository.updateUser(user.copy(tutorialCompleted = true))
                 }
 
-                // Persist the friendly name typed into Step 1 so it survives
-                // app restarts. Without this, Home/Profile fall back to the
-                // login username after every relaunch.
                 if (choices.userName.isNotEmpty()) {
                     userRepository.setDisplayName(userId, choices.userName)
                 }
@@ -222,11 +221,26 @@ class TutorialActivity : AppCompatActivity() {
             userPrefs.setLoggedIn(true)
             userPrefs.setTutorialCompleted(true)
 
-            // Schedule the alarm regardless of OS permission state.
-            // If permission gets granted later (via system settings), the
-            // alarm is already in place and notifications will work.
             if (choices.dailyReminder) {
                 NotificationScheduler.scheduleDailyReminder(this@TutorialActivity)
+            }
+
+            // ==========================================================
+            // FIX ADDED: SYNC RECENTLY CONFIRMED TUTORIAL DATA TO FIREBASE
+            // ==========================================================
+            try {
+                FirebaseSyncManager(this@TutorialActivity)
+                    .pushUserProfile(
+                        displayName = if (choices.userName.isNotEmpty()) choices.userName else username,
+                        financialGoal = choices.financialGoal,
+                        spendingHabit = choices.spendingHabit,
+                        budgetAlerts = choices.budgetAlerts,
+                        dailyReminder = choices.dailyReminder,
+                        badgeNotifications = choices.badgeNotifications,
+                        tutorialCompleted = true // Switched to true!
+                    )
+            } catch (e: Exception) {
+                Log.e("FirebaseSync", "Failed to sync tutorial properties to cloud profile node", e)
             }
 
             startActivity(Intent(this@TutorialActivity, MainActivity::class.java).apply {

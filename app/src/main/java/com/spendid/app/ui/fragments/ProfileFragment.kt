@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
+import com.google.firebase.auth.FirebaseAuth
 import com.spendid.app.R
 import com.spendid.app.data.database.DatabaseHelper
 import com.spendid.app.data.model.Budget
@@ -65,11 +66,12 @@ class ProfileFragment : Fragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val dbHelper = DatabaseHelper.getInstance(requireContext())
-        budgetRepository = BudgetRepository(dbHelper)
+        val context = requireContext()
+        val dbHelper = DatabaseHelper.getInstance(context)
+        budgetRepository = BudgetRepository(dbHelper, context)
         userRepository = UserRepository(dbHelper)
-        gamificationManager = GamificationManager(requireContext())
-        userPrefs = UserPreferencesManager(requireContext())
+        gamificationManager = GamificationManager(context)
+        userPrefs = UserPreferencesManager(context)
     }
 
     override fun onCreateView(
@@ -293,6 +295,7 @@ class ProfileFragment : Fragment() {
     }
 
     private fun performLogout() {
+        FirebaseAuth.getInstance().signOut()
         userPrefs.setLoggedIn(false)
         userPrefs.setCurrentUserId(-1)
 

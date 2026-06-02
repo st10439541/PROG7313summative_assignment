@@ -51,11 +51,12 @@ class HomeFragment : Fragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val dbHelper = DatabaseHelper.getInstance(requireContext())
-        expenseRepository = ExpenseRepository(dbHelper)
-        budgetRepository = BudgetRepository(dbHelper)
-        categoryRepository = CategoryRepository(dbHelper)
-        userPrefs = UserPreferencesManager(requireContext())
+        val context = requireContext()
+        val dbHelper = DatabaseHelper.getInstance(context)
+        expenseRepository = ExpenseRepository(dbHelper, context)
+        budgetRepository = BudgetRepository(dbHelper, context)
+        categoryRepository = CategoryRepository(dbHelper, context)
+        userPrefs = UserPreferencesManager(context)
     }
 
     override fun onCreateView(

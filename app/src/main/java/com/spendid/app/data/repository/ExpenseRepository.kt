@@ -1,10 +1,17 @@
 package com.spendid.app.data.repository
 
 import android.content.ContentValues
+import android.content.Context
 import com.spendid.app.data.database.DatabaseHelper
 import com.spendid.app.data.model.Expense
+import com.spendid.app.data.sync.FirebaseSyncManager
 
-class ExpenseRepository(private val dbHelper: DatabaseHelper) {
+class ExpenseRepository(
+    private val dbHelper: DatabaseHelper,
+    private val context: Context? = null
+) {
+
+    private val sync by lazy { context?.let { FirebaseSyncManager(it) } }
 
     fun insertExpense(
         amount: Double,
@@ -17,16 +24,32 @@ class ExpenseRepository(private val dbHelper: DatabaseHelper) {
         val db = dbHelper.writableDatabase
 
         val values = ContentValues().apply {
-            put(DatabaseHelper.Companion.COL_AMOUNT, amount)
-            put(DatabaseHelper.Companion.COL_DESCRIPTION, description)
-            put(DatabaseHelper.Companion.COL_EXPENSE_CATEGORY_ID, categoryId) // fixed constant name
-            put(DatabaseHelper.Companion.COL_DATE, date)
-            put(DatabaseHelper.Companion.COL_START_TIME, time)
-            put(DatabaseHelper.Companion.COL_END_TIME, time)
-            put(DatabaseHelper.Companion.COL_IMAGE_URI, imageUri)
+            put(DatabaseHelper.COL_AMOUNT, amount)
+            put(DatabaseHelper.COL_DESCRIPTION, description)
+            put(DatabaseHelper.COL_EXPENSE_CATEGORY_ID, categoryId)
+            put(DatabaseHelper.COL_DATE, date)
+            put(DatabaseHelper.COL_START_TIME, time)
+            put(DatabaseHelper.COL_END_TIME, time)
+            put(DatabaseHelper.COL_IMAGE_URI, imageUri)
         }
 
-        return db.insert(DatabaseHelper.Companion.TABLE_EXPENSES, null, values)
+        val result = db.insert(DatabaseHelper.TABLE_EXPENSES, null, values)
+
+        // Push to Firebase after successful local save
+        if (result > 0) {
+            val expense = Expense(
+                id = result.toInt(),
+                amount = amount,
+                description = description,
+                categoryId = categoryId,
+                date = date,
+                time = time,
+                imageUri = imageUri
+            )
+            sync?.pushExpense(expense)
+        }
+
+        return result
     }
 
     fun getAllExpenses(): List<Expense> {
@@ -34,35 +57,34 @@ class ExpenseRepository(private val dbHelper: DatabaseHelper) {
         val db = dbHelper.readableDatabase
 
         val cursor = db.rawQuery(
-            "SELECT * FROM ${DatabaseHelper.Companion.TABLE_EXPENSES} ORDER BY ${DatabaseHelper.Companion.COL_EXPENSE_ID} DESC",
+            "SELECT * FROM ${DatabaseHelper.TABLE_EXPENSES} ORDER BY ${DatabaseHelper.COL_EXPENSE_ID} DESC",
             null
         )
 
         while (cursor.moveToNext()) {
             val expense = Expense(
                 id = cursor.getInt(
-                    cursor.getColumnIndexOrThrow(DatabaseHelper.Companion.COL_EXPENSE_ID)
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_EXPENSE_ID)
                 ),
                 amount = cursor.getDouble(
-                    cursor.getColumnIndexOrThrow(DatabaseHelper.Companion.COL_AMOUNT)
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_AMOUNT)
                 ),
                 description = cursor.getString(
-                    cursor.getColumnIndexOrThrow(DatabaseHelper.Companion.COL_DESCRIPTION)
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_DESCRIPTION)
                 ),
                 categoryId = cursor.getInt(
-                    cursor.getColumnIndexOrThrow(DatabaseHelper.Companion.COL_EXPENSE_CATEGORY_ID)
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_EXPENSE_CATEGORY_ID)
                 ),
                 date = cursor.getString(
-                    cursor.getColumnIndexOrThrow(DatabaseHelper.Companion.COL_DATE)
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_DATE)
                 ),
                 time = cursor.getString(
-                    cursor.getColumnIndexOrThrow(DatabaseHelper.Companion.COL_START_TIME)
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_START_TIME)
                 ),
                 imageUri = cursor.getString(
-                    cursor.getColumnIndexOrThrow(DatabaseHelper.Companion.COL_IMAGE_URI)
+                    cursor.getColumnIndexOrThrow(DatabaseHelper.COL_IMAGE_URI)
                 )
             )
-
             list.add(expense)
         }
 
@@ -70,34 +92,37 @@ class ExpenseRepository(private val dbHelper: DatabaseHelper) {
         return list
     }
 
-    //delete functionality for removing expenses
     fun deleteExpense(id: Int): Int {
         val db = dbHelper.writableDatabase
 
-        return db.delete(
-            DatabaseHelper.Companion.TABLE_EXPENSES,
-            "${DatabaseHelper.Companion.COL_EXPENSE_ID} = ?",
+        val result = db.delete(
+            DatabaseHelper.TABLE_EXPENSES,
+            "${DatabaseHelper.COL_EXPENSE_ID} = ?",
             arrayOf(id.toString())
         )
+
+        // Remove from Firebase after successful local delete
+        if (result > 0) {
+            sync?.deleteExpense(id)
+        }
+
+        return result
     }
-    // Add these methods to your existing ExpenseRepository class
 
     fun getTotalExpensesForMonth(month: Int, year: Int): Double {
         val db = dbHelper.readableDatabase
 
         val startDate = String.format("%04d-%02d-01", year, month + 1)
-        val endDate = String.format("%04d-%02d-31", year, month + 1)
+        val endDate   = String.format("%04d-%02d-31", year, month + 1)
 
         val cursor = db.rawQuery(
-            "SELECT SUM(${DatabaseHelper.Companion.COL_AMOUNT}) as total FROM ${DatabaseHelper.Companion.TABLE_EXPENSES} WHERE ${DatabaseHelper.Companion.COL_DATE} BETWEEN ? AND ?",
+            "SELECT SUM(${DatabaseHelper.COL_AMOUNT}) as total " +
+                    "FROM ${DatabaseHelper.TABLE_EXPENSES} " +
+                    "WHERE ${DatabaseHelper.COL_DATE} BETWEEN ? AND ?",
             arrayOf(startDate, endDate)
         )
 
-        val total = if (cursor.moveToFirst()) {
-            cursor.getDouble(0)
-        } else {
-            0.0
-        }
+        val total = if (cursor.moveToFirst()) cursor.getDouble(0) else 0.0
         cursor.close()
         return total
     }
@@ -106,33 +131,34 @@ class ExpenseRepository(private val dbHelper: DatabaseHelper) {
         val db = dbHelper.readableDatabase
         val calendar = java.util.Calendar.getInstance()
         val currentMonth = calendar.get(java.util.Calendar.MONTH)
-        val currentYear = calendar.get(java.util.Calendar.YEAR)
+        val currentYear  = calendar.get(java.util.Calendar.YEAR)
 
-        val budgetRepo = BudgetRepository(dbHelper)
+        // Need context for BudgetRepository — fall back gracefully if absent
+        val budgetRepo = BudgetRepository(dbHelper, context)
         val budget = budgetRepo.getBudget(currentMonth, currentYear) ?: return 0
 
-        val daysInMonth = calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
-        val dailyBudget = if (daysInMonth > 0) budget.amount / daysInMonth else budget.amount
+        val daysInMonth  = calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+        val dailyBudget  = if (daysInMonth > 0) budget.amount / daysInMonth else budget.amount
 
         val startDate = String.format("%04d-%02d-01", currentYear, currentMonth + 1)
-        val endDate = String.format("%04d-%02d-%02d", currentYear, currentMonth + 1,
-            calendar.get(java.util.Calendar.DAY_OF_MONTH))
+        val endDate   = String.format(
+            "%04d-%02d-%02d", currentYear, currentMonth + 1,
+            calendar.get(java.util.Calendar.DAY_OF_MONTH)
+        )
 
         val cursor = db.rawQuery(
             """
-        SELECT ${DatabaseHelper.Companion.COL_DATE}, SUM(${DatabaseHelper.Companion.COL_AMOUNT}) as daily_total
-        FROM ${DatabaseHelper.Companion.TABLE_EXPENSES}
-        WHERE ${DatabaseHelper.Companion.COL_DATE} BETWEEN ? AND ?
-        GROUP BY ${DatabaseHelper.Companion.COL_DATE}
-        HAVING daily_total <= ?
-        """.trimIndent(),
+            SELECT ${DatabaseHelper.COL_DATE}, SUM(${DatabaseHelper.COL_AMOUNT}) as daily_total
+            FROM ${DatabaseHelper.TABLE_EXPENSES}
+            WHERE ${DatabaseHelper.COL_DATE} BETWEEN ? AND ?
+            GROUP BY ${DatabaseHelper.COL_DATE}
+            HAVING daily_total <= ?
+            """.trimIndent(),
             arrayOf(startDate, endDate, dailyBudget.toString())
         )
 
         var daysUnder = 0
-        while (cursor.moveToNext()) {
-            daysUnder++
-        }
+        while (cursor.moveToNext()) daysUnder++
         cursor.close()
         return daysUnder
     }

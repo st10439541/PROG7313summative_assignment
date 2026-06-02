@@ -2,7 +2,10 @@ package com.spendid.app.util
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.storage.FirebaseStorage
 import java.io.File
 
 /**
@@ -83,5 +86,39 @@ object ReceiptImageStore {
         } else {
             false
         }
+    }
+
+    fun persistAndUpload(
+        context: Context,
+        sourceUri: Uri,
+        onComplete: (localPath: String?) -> Unit
+    ) {
+        // Save locally first — always
+        val localPath = persist(context, sourceUri, showErrorToast = true)
+        if (localPath == null) {
+            onComplete(null)
+            return
+        }
+
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        if (uid == null) {
+            // Offline — local path is enough
+            onComplete(localPath)
+            return
+        }
+
+        val fileName = File(localPath).name
+        val storageRef = FirebaseStorage.getInstance()
+            .reference.child("receipts/$uid/$fileName")
+
+        storageRef.putFile(Uri.fromFile(File(localPath)))
+            .addOnSuccessListener {
+                Log.d("Storage", "Receipt uploaded: $fileName")
+                onComplete(localPath) // still store local path in DB
+            }
+            .addOnFailureListener {
+                Log.w("Storage", "Upload failed (offline ok): ${it.message}")
+                onComplete(localPath) // local path still works
+            }
     }
 }

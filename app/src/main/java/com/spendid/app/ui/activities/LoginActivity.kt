@@ -2,14 +2,17 @@ package com.spendid.app.ui.activities
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import com.spendid.app.data.database.DatabaseHelper
+import com.google.firebase.auth.FirebaseAuth
 import com.spendid.app.R
+import com.spendid.app.data.database.DatabaseHelper
 import com.spendid.app.data.repository.UserRepository
+import com.spendid.app.data.sync.FirebaseSyncManager
 import com.spendid.app.util.UserPreferencesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -22,7 +25,9 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var usernameInput: TextInputEditText
     private lateinit var passwordInput: TextInputEditText
 
-    private val repository by lazy { UserRepository(DatabaseHelper.getInstance(this)) }
+    private val repository by lazy {
+        UserRepository(DatabaseHelper.getInstance(this))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,6 +73,7 @@ class LoginActivity : AppCompatActivity() {
             }
 
             if (user != null) {
+
                 println("LOGIN SUCCESS: ${user.username}")
 
                 // Mark the user as logged in so notifications and gamification
@@ -76,6 +82,32 @@ class LoginActivity : AppCompatActivity() {
                 prefs.setCurrentUserId(user.id)
                 prefs.setLoggedIn(true)
                 prefs.setTutorialCompleted(user.tutorialCompleted)
+
+                // ==================================================
+                // FIREBASE LOGIN + PULL SYNC
+                // ==================================================
+                val fakeEmail = "${user.username}@spendid.local"
+
+                FirebaseAuth.getInstance()
+                    .signInWithEmailAndPassword(fakeEmail, password)
+                    .addOnSuccessListener {
+
+                        FirebaseSyncManager(this@LoginActivity)
+                            .pullAllOnLogin {
+
+                                Log.d(
+                                    "Sync",
+                                    "Pull on login complete"
+                                )
+                            }
+                    }
+                    .addOnFailureListener {
+
+                        Log.w(
+                            "Auth",
+                            "Firebase login failed (offline ok): ${it.message}"
+                        )
+                    }
 
                 val intent = if (user.tutorialCompleted) {
                     Intent(this@LoginActivity, MainActivity::class.java)
@@ -88,7 +120,9 @@ class LoginActivity : AppCompatActivity() {
 
                 startActivity(intent)
                 finish()
+
             } else {
+
                 passwordLayout.error = "Invalid username or password"
             }
         }

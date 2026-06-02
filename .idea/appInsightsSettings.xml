@@ -8,10 +8,10 @@
             <InsightsFilterSettings>
               <option name="connection">
                 <ConnectionSetting>
-                  <option name="appId" value="PLACEHOLDER" />
-                  <option name="mobileSdkAppId" value="" />
-                  <option name="projectId" value="" />
-                  <option name="projectNumber" value="" />
+                  <option name="appId" value="com.spendid.app" />
+                  <option name="mobileSdkAppId" value="1:788577644545:android:406cd9994e6a5f561a5000" />
+                  <option name="projectId" value="spendid-48319" />
+                  <option name="projectNumber" value="788577644545" />
                 </ConnectionSetting>
               </option>
               <option name="signal" value="SIGNAL_UNSPECIFIED" />

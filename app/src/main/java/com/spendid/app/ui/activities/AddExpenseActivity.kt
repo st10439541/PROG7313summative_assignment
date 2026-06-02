@@ -57,8 +57,8 @@ class AddExpenseActivity : AppCompatActivity() {
     private var pendingImageUri: Uri? = null
     private var cameraTempUri: Uri? = null
 
-    private val repository by lazy { ExpenseRepository(DatabaseHelper.getInstance(this)) }
-    private val categoryRepository by lazy { CategoryRepository(DatabaseHelper.getInstance(this)) }
+    private val repository by lazy { ExpenseRepository(DatabaseHelper.getInstance(this), this) }
+    private val categoryRepository by lazy { CategoryRepository(DatabaseHelper.getInstance(this), this) }
     private var categories: List<Category> = listOf()
 
     private val galleryLauncher =
@@ -260,25 +260,26 @@ class AddExpenseActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            var persistedPath: String? = null
-            if (pendingImageUri != null) {
-                persistedPath = ReceiptImageStore.persist(this, pendingImageUri!!, showErrorToast = true)
-                if (persistedPath == null) {
-                    Toast.makeText(this, "Warning: Could not save receipt image", Toast.LENGTH_LONG).show()
+            fun saveWithPath(persistedPath: String?) {
+                val result = repository.insertExpense(
+                    amount, description, selectedCategoryId,
+                    selectedDate, selectedTime, persistedPath
+                )
+                if (result > 0) {
+                    Toast.makeText(this, "Expense saved successfully", Toast.LENGTH_SHORT).show()
+                    onExpenseSaved()
+                    finish()
+                } else {
+                    Toast.makeText(this, "Failed to save expense", Toast.LENGTH_SHORT).show()
                 }
             }
 
-            val result = repository.insertExpense(
-                amount, description, selectedCategoryId,
-                selectedDate, selectedTime, persistedPath
-            )
-
-            if (result > 0) {
-                Toast.makeText(this, "Expense saved successfully", Toast.LENGTH_SHORT).show()
-                onExpenseSaved()
-                finish()
+            if (pendingImageUri != null) {
+                ReceiptImageStore.persistAndUpload(this, pendingImageUri!!) { path ->
+                    saveWithPath(path)
+                }
             } else {
-                Toast.makeText(this, "Failed to save expense", Toast.LENGTH_SHORT).show()
+                saveWithPath(null)
             }
         }
     }

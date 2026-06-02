@@ -25,11 +25,11 @@ import java.util.Locale
 class ExpensesFragment : Fragment() {
 
     private val expenseRepository by lazy {
-        ExpenseRepository(DatabaseHelper.getInstance(requireContext()))
+        ExpenseRepository(DatabaseHelper.getInstance(requireContext()), requireContext())
     }
 
     private val categoryRepository by lazy {
-        CategoryRepository(DatabaseHelper.getInstance(requireContext()))
+        CategoryRepository(DatabaseHelper.getInstance(requireContext()), requireContext())
     }
 
     private var allExpenses: MutableList<Expense> = mutableListOf()

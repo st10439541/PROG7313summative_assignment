@@ -10,7 +10,9 @@ class DatabaseHelper private constructor(context: Context) :
     companion object {
 
         const val DATABASE_NAME = "spendid.db"
-        const val DATABASE_VERSION = 9  // Incremented version
+
+        // FIX: bumped version from 9 -> 10
+        const val DATABASE_VERSION = 10
 
         // ================= USERS =================
         const val TABLE_USERS = "users"
@@ -56,17 +58,7 @@ class DatabaseHelper private constructor(context: Context) :
         const val COL_CATEGORY_NAME = "name"
         const val COL_CATEGORY_ICON = "icon"
 
-        // ================= SINGLETON =================
-        @Volatile
-        private var INSTANCE: DatabaseHelper? = null
-
-        fun getInstance(context: Context): DatabaseHelper {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: DatabaseHelper(context.applicationContext).also { INSTANCE = it }
-            }
-        }
-
-        // Points history table
+        // ================= POINTS HISTORY =================
         const val TABLE_POINTS_HISTORY = "points_history"
         const val COL_USER_ID = "userId"
         const val COL_POINTS_EARNED = "pointsEarned"
@@ -74,17 +66,30 @@ class DatabaseHelper private constructor(context: Context) :
         const val COL_MONTH = "month"
         const val COL_YEAR = "year"
         const val COL_DATE_EARNED = "dateEarned"
+
+        // ================= SINGLETON =================
+        @Volatile
+        private var INSTANCE: DatabaseHelper? = null
+
+        fun getInstance(context: Context): DatabaseHelper {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: DatabaseHelper(context.applicationContext).also {
+                    INSTANCE = it
+                }
+            }
+        }
     }
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
-        // Enable foreign key constraints
+
         if (!db.isReadOnly) {
             db.execSQL("PRAGMA foreign_keys=ON;")
         }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
+
         db.execSQL(
             """
             CREATE TABLE $TABLE_USERS (
@@ -115,9 +120,14 @@ class DatabaseHelper private constructor(context: Context) :
         )
 
         val defaultCategories = listOf(
-            "Food" to "🍔", "Transport" to "🚗", "Health" to "💊",
-            "Shopping" to "🛒", "Entertainment" to "🎬", "Other" to "📦"
+            "Food" to "🍔",
+            "Transport" to "🚗",
+            "Health" to "💊",
+            "Shopping" to "🛒",
+            "Entertainment" to "🎬",
+            "Other" to "📦"
         )
+
         for ((name, icon) in defaultCategories) {
             db.execSQL(
                 "INSERT INTO $TABLE_CATEGORIES ($COL_CATEGORY_NAME, $COL_CATEGORY_ICON) VALUES ('$name', '$icon')"
@@ -135,7 +145,9 @@ class DatabaseHelper private constructor(context: Context) :
                 $COL_START_TIME TEXT NOT NULL,
                 $COL_END_TIME TEXT NOT NULL,
                 $COL_IMAGE_URI TEXT,
-                FOREIGN KEY ($COL_EXPENSE_CATEGORY_ID) REFERENCES $TABLE_CATEGORIES($COL_CATEGORY_ID) ON DELETE SET DEFAULT
+                FOREIGN KEY ($COL_EXPENSE_CATEGORY_ID)
+                REFERENCES $TABLE_CATEGORIES($COL_CATEGORY_ID)
+                ON DELETE SET DEFAULT
             )
             """.trimIndent()
         )
@@ -153,9 +165,27 @@ class DatabaseHelper private constructor(context: Context) :
             )
             """.trimIndent()
         )
+
+        // =====================================================
+        // FIX ADDED: CREATE points_history TABLE
+        // =====================================================
+        db.execSQL(
+            """
+            CREATE TABLE $TABLE_POINTS_HISTORY (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                $COL_USER_ID INTEGER NOT NULL,
+                $COL_POINTS_EARNED INTEGER NOT NULL,
+                $COL_TIER TEXT NOT NULL,
+                $COL_MONTH INTEGER NOT NULL,
+                $COL_YEAR INTEGER NOT NULL,
+                $COL_DATE_EARNED INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+
         if (oldVersion < 5) {
             try {
                 db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_FINANCIAL_GOAL TEXT DEFAULT ''")
@@ -164,7 +194,9 @@ class DatabaseHelper private constructor(context: Context) :
                 db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_DAILY_REMINDER INTEGER DEFAULT 1")
                 db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_BADGE_NOTIFICATIONS INTEGER DEFAULT 0")
                 db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_DARK_MODE INTEGER DEFAULT 0")
-            } catch (e: Exception) { e.printStackTrace() }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
 
         if (oldVersion < 6) {
@@ -182,11 +214,14 @@ class DatabaseHelper private constructor(context: Context) :
                     )
                     """.trimIndent()
                 )
-            } catch (e: Exception) { e.printStackTrace() }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
 
         if (oldVersion < 7) {
             try {
+
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS $TABLE_CATEGORIES (
@@ -196,30 +231,50 @@ class DatabaseHelper private constructor(context: Context) :
                     )
                     """.trimIndent()
                 )
+
                 val defaults = listOf(
-                    "Food" to "🍔", "Transport" to "🚗", "Health" to "💊",
-                    "Shopping" to "🛒", "Entertainment" to "🎬", "Other" to "📦"
+                    "Food" to "🍔",
+                    "Transport" to "🚗",
+                    "Health" to "💊",
+                    "Shopping" to "🛒",
+                    "Entertainment" to "🎬",
+                    "Other" to "📦"
                 )
+
                 for ((name, icon) in defaults) {
-                    db.execSQL("INSERT OR IGNORE INTO $TABLE_CATEGORIES ($COL_CATEGORY_NAME, $COL_CATEGORY_ICON) VALUES ('$name', '$icon')")
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO $TABLE_CATEGORIES ($COL_CATEGORY_NAME, $COL_CATEGORY_ICON) VALUES ('$name', '$icon')"
+                    )
                 }
+
                 try {
-                    db.execSQL("ALTER TABLE $TABLE_EXPENSES ADD COLUMN $COL_EXPENSE_CATEGORY_ID INTEGER DEFAULT 1")
-                } catch (e: Exception) { /* column may already exist */ }
-            } catch (e: Exception) { e.printStackTrace() }
+                    db.execSQL(
+                        "ALTER TABLE $TABLE_EXPENSES ADD COLUMN $COL_EXPENSE_CATEGORY_ID INTEGER DEFAULT 1"
+                    )
+                } catch (_: Exception) {
+                }
+
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
 
         if (oldVersion < 8) {
             try {
-                db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_DISPLAY_NAME TEXT NOT NULL DEFAULT ''")
-            } catch (e: Exception) { e.printStackTrace() }
+                db.execSQL(
+                    "ALTER TABLE $TABLE_USERS ADD COLUMN $COL_DISPLAY_NAME TEXT NOT NULL DEFAULT ''"
+                )
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
 
         if (oldVersion < 9) {
             try {
-                // Recreate expenses table with proper foreign key constraint
-                // First, create a temporary table with the old data
-                db.execSQL("ALTER TABLE $TABLE_EXPENSES RENAME TO ${TABLE_EXPENSES}_old")
+
+                db.execSQL(
+                    "ALTER TABLE $TABLE_EXPENSES RENAME TO ${TABLE_EXPENSES}_old"
+                )
 
                 db.execSQL(
                     """
@@ -232,29 +287,66 @@ class DatabaseHelper private constructor(context: Context) :
                         $COL_START_TIME TEXT NOT NULL,
                         $COL_END_TIME TEXT NOT NULL,
                         $COL_IMAGE_URI TEXT,
-                        FOREIGN KEY ($COL_EXPENSE_CATEGORY_ID) REFERENCES $TABLE_CATEGORIES($COL_CATEGORY_ID) ON DELETE SET DEFAULT
+                        FOREIGN KEY ($COL_EXPENSE_CATEGORY_ID)
+                        REFERENCES $TABLE_CATEGORIES($COL_CATEGORY_ID)
+                        ON DELETE SET DEFAULT
                     )
                     """.trimIndent()
                 )
 
-                // Copy data back
                 db.execSQL(
                     """
                     INSERT INTO $TABLE_EXPENSES (
-                        $COL_EXPENSE_ID, $COL_AMOUNT, $COL_DESCRIPTION, 
-                        $COL_EXPENSE_CATEGORY_ID, $COL_DATE, $COL_START_TIME, 
-                        $COL_END_TIME, $COL_IMAGE_URI
+                        $COL_EXPENSE_ID,
+                        $COL_AMOUNT,
+                        $COL_DESCRIPTION,
+                        $COL_EXPENSE_CATEGORY_ID,
+                        $COL_DATE,
+                        $COL_START_TIME,
+                        $COL_END_TIME,
+                        $COL_IMAGE_URI
                     )
-                    SELECT $COL_EXPENSE_ID, $COL_AMOUNT, $COL_DESCRIPTION, 
-                           $COL_EXPENSE_CATEGORY_ID, $COL_DATE, $COL_START_TIME, 
-                           $COL_END_TIME, $COL_IMAGE_URI
+                    SELECT
+                        $COL_EXPENSE_ID,
+                        $COL_AMOUNT,
+                        $COL_DESCRIPTION,
+                        $COL_EXPENSE_CATEGORY_ID,
+                        $COL_DATE,
+                        $COL_START_TIME,
+                        $COL_END_TIME,
+                        $COL_IMAGE_URI
                     FROM ${TABLE_EXPENSES}_old
                     """.trimIndent()
                 )
 
-                // Drop the old table
                 db.execSQL("DROP TABLE ${TABLE_EXPENSES}_old")
-            } catch (e: Exception) { e.printStackTrace() }
+
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        // =====================================================
+        // FIX ADDED: Upgrade existing installs to add points_history
+        // =====================================================
+        if (oldVersion < 10) {
+            try {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS $TABLE_POINTS_HISTORY (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        $COL_USER_ID INTEGER NOT NULL,
+                        $COL_POINTS_EARNED INTEGER NOT NULL,
+                        $COL_TIER TEXT NOT NULL,
+                        $COL_MONTH INTEGER NOT NULL,
+                        $COL_YEAR INTEGER NOT NULL,
+                        $COL_DATE_EARNED INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
     }
 }

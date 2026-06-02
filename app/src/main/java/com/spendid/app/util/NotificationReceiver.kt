@@ -35,18 +35,19 @@ class NotificationReceiver : BroadcastReceiver() {
             }
             "BUDGET_CHECK" -> {
                 if (userPrefs.areBudgetAlertsEnabled() || userPrefs.areBadgeNotificationsEnabled()) {
-                    checkBudgetAndNotify(dbHelper, notificationHelper)
+                    checkBudgetAndNotify(context, dbHelper, notificationHelper)
                 }
             }
         }
     }
 
     private fun checkBudgetAndNotify(
+        context: Context,
         dbHelper: DatabaseHelper,
         notificationHelper: NotificationHelper
     ) {
-        val budgetRepo = BudgetRepository(dbHelper)
-        val expenseRepo = ExpenseRepository(dbHelper)
+        val budgetRepo = BudgetRepository(dbHelper, context)
+        val expenseRepo = ExpenseRepository(dbHelper, context)
 
         val calendar = Calendar.getInstance()
         val currentMonth = calendar.get(Calendar.MONTH)

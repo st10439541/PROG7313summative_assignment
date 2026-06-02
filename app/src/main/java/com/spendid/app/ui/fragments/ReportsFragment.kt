@@ -40,9 +40,9 @@ class ReportsFragment : Fragment() {
     private lateinit var btnWeekly: MaterialButton
     private lateinit var btnYearly: MaterialButton
 
-    private val expenseRepository by lazy { ExpenseRepository(DatabaseHelper.getInstance(requireContext())) }
-    private val budgetRepository by lazy { BudgetRepository(DatabaseHelper.getInstance(requireContext())) }
-    private val categoryRepository by lazy { CategoryRepository(DatabaseHelper.getInstance(requireContext())) }
+    private val expenseRepository by lazy { ExpenseRepository(DatabaseHelper.getInstance(requireContext()), requireContext()) }
+    private val budgetRepository by lazy { BudgetRepository(DatabaseHelper.getInstance(requireContext()), requireContext()) }
+    private val categoryRepository by lazy { CategoryRepository(DatabaseHelper.getInstance(requireContext()), requireContext()) }
 
     private var currentStartDate: String = ""
     private var currentEndDate: String = ""
